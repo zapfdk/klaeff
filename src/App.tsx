@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
+  Download,
   Flame,
   RotateCcw,
   Target,
@@ -11,7 +12,7 @@ import {
 import { ExerciseCard, preferredPlayMode, type AnswerStatus } from './components/ExerciseCard';
 import { SettingsPanel } from './components/SettingsPanel';
 import { Sidebar } from './components/Sidebar';
-import { playQuestion, preloadPiano, type PlayMode } from './music/audio';
+import { playQuestion, preloadPiano, resumeAudio, setVolume, type PlayMode } from './music/audio';
 import {
   CATEGORIES,
   RHYTHM_LEVELS,
@@ -19,16 +20,19 @@ import {
   RHYTHM_TEMPOS,
   categoryInfo,
   generateQuestion,
+  generateQuestionFocused,
   hasAudio,
   type Question,
 } from './music/exercises';
 import {
+  ALL_KEYS,
   CLEF_IDS,
   DEFAULT_SETTINGS,
   INTERVALS,
   KEYS,
   MIN_INTERVALS,
   PRESETS,
+  keysForFlavor,
   normalizeIntervals,
   type CategoryId,
   type ClefId,
@@ -36,14 +40,79 @@ import {
   type Direction,
   type IntervalId,
   type IntervalPresetId,
+  type KeyFlavor,
   type KeyMode,
+  type NoteInputMode,
   type RhythmLevel,
   type RhythmMeter,
   type Settings,
 } from './music/theory';
 
 const SETTINGS_KEY = 'clef-settings-v1';
-const BEST_STREAK_KEY = 'clef-best-streak-v1';
+const PROGRESS_KEY = 'clef-progress-v1';
+const VOLUME_KEY = 'clef-volume-v1';
+const UPDATE_FLAG_KEY = 'klaeff-updated';
+const MAX_MISSED = 12;
+
+interface CategoryProgress {
+  answered: number;
+  correct: number;
+  streak: number;
+  bestStreak: number;
+  missed: string[];
+}
+
+type ProgressMap = Record<CategoryId, CategoryProgress>;
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+function emptyProgress(): CategoryProgress {
+  return { answered: 0, correct: 0, streak: 0, bestStreak: 0, missed: [] };
+}
+
+function freshProgress(): ProgressMap {
+  return Object.fromEntries(
+    CATEGORIES.map((category) => [category.id, emptyProgress()]),
+  ) as ProgressMap;
+}
+
+function loadProgress(): ProgressMap {
+  const base = freshProgress();
+  try {
+    const raw = window.localStorage.getItem(PROGRESS_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw) as Partial<Record<CategoryId, Partial<CategoryProgress>>>;
+    for (const category of CATEGORIES) {
+      const saved = parsed[category.id];
+      if (!saved) continue;
+      base[category.id] = {
+        answered: Number.isFinite(saved.answered) ? Math.max(0, Number(saved.answered)) : 0,
+        correct: Number.isFinite(saved.correct) ? Math.max(0, Number(saved.correct)) : 0,
+        streak: Number.isFinite(saved.streak) ? Math.max(0, Number(saved.streak)) : 0,
+        bestStreak: Number.isFinite(saved.bestStreak) ? Math.max(0, Number(saved.bestStreak)) : 0,
+        missed: Array.isArray(saved.missed)
+          ? saved.missed.filter((id): id is string => typeof id === 'string').slice(0, MAX_MISSED)
+          : [],
+      };
+    }
+    return base;
+  } catch {
+    return base;
+  }
+}
+
+function loadVolume(): number {
+  try {
+    const raw = window.localStorage.getItem(VOLUME_KEY);
+    const value = raw ? Number.parseFloat(raw) : Number.NaN;
+    return Number.isFinite(value) && value >= 0 && value <= 1 ? value : 0.85;
+  } catch {
+    return 0.85;
+  }
+}
 
 interface LastResult {
   correct: boolean;
@@ -79,9 +148,13 @@ function loadSettings(): Settings {
         : DEFAULT_SETTINGS.category;
     const keyMode: KeyMode = parsed.keyMode === 'random' ? 'random' : 'fixed';
     const fixedKey =
-      typeof parsed.fixedKey === 'string' && KEYS.some((key) => key.id === parsed.fixedKey)
+      typeof parsed.fixedKey === 'string' && ALL_KEYS.some((key) => key.id === parsed.fixedKey)
         ? parsed.fixedKey
         : DEFAULT_SETTINGS.fixedKey;
+    const keyFlavor: KeyFlavor =
+      parsed.keyFlavor === 'minor' || parsed.keyFlavor === 'both'
+        ? parsed.keyFlavor
+        : DEFAULT_SETTINGS.keyFlavor;
     const clef: ClefSetting =
       parsed.clef === 'mixed' || CLEF_IDS.includes(parsed.clef as ClefId)
         ? (parsed.clef as ClefSetting)
@@ -119,10 +192,19 @@ function loadSettings(): Settings {
       category,
       keyMode,
       fixedKey,
+      keyFlavor,
       clef,
       intervals: safeIntervals,
       direction,
       staffOnly: typeof parsed.staffOnly === 'boolean' ? parsed.staffOnly : DEFAULT_SETTINGS.staffOnly,
+      noteAccidentals:
+        typeof parsed.noteAccidentals === 'boolean'
+          ? parsed.noteAccidentals
+          : DEFAULT_SETTINGS.noteAccidentals,
+      noteInput:
+        parsed.noteInput === 'piano' || parsed.noteInput === 'fretboard'
+          ? parsed.noteInput
+          : DEFAULT_SETTINGS.noteInput,
       autoPlay: typeof parsed.autoPlay === 'boolean' ? parsed.autoPlay : DEFAULT_SETTINGS.autoPlay,
       rhythmLevel,
       rhythmBpm,
@@ -135,24 +217,15 @@ function loadSettings(): Settings {
   }
 }
 
-function loadBestStreak(): number {
-  try {
-    const raw = window.localStorage.getItem(BEST_STREAK_KEY);
-    const value = raw ? Number.parseInt(raw, 10) : 0;
-    return Number.isFinite(value) && value > 0 ? value : 0;
-  } catch {
-    return 0;
-  }
-}
-
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [question, setQuestion] = useState<Question>(() => generateQuestion(loadSettings()));
   const [selected, setSelected] = useState<string | null>(null);
   const [status, setStatus] = useState<AnswerStatus>('idle');
-  const [typedPrefix, setTypedPrefix] = useState<'b' | '#' | null>(null);
-  const [stats, setStats] = useState({ answered: 0, correct: 0, streak: 0 });
-  const [bestStreak, setBestStreak] = useState<number>(() => loadBestStreak());
+  const [typedPrefix, setTypedPrefix] = useState<string | null>(null);
+  const [progress, setProgress] = useState<ProgressMap>(() => loadProgress());
+  const [volume, setVolumeState] = useState<number>(() => loadVolume());
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [soundOn, setSoundOn] = useState(true);
   const [poolNotice, setPoolNotice] = useState<{ id: number; message: string } | null>(null);
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
@@ -163,6 +236,8 @@ export default function App() {
   const prefixTimer = useRef<number | null>(null);
 
   const meta = categoryInfo(settings.category);
+  const stats = progress[settings.category] ?? emptyProgress();
+  const bestStreak = stats.bestStreak;
 
   useEffect(() => {
     try {
@@ -174,11 +249,50 @@ export default function App() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(BEST_STREAK_KEY, String(bestStreak));
+      window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress));
     } catch {
       // Ignore storage failures.
     }
-  }, [bestStreak]);
+  }, [progress]);
+
+  useEffect(() => {
+    setVolume(volume);
+    try {
+      window.localStorage.setItem(VOLUME_KEY, String(volume));
+    } catch {
+      // Ignore storage failures.
+    }
+  }, [volume]);
+
+  // Show a short note after the service worker loads a new version.
+  useEffect(() => {
+    try {
+      if (window.sessionStorage.getItem(UPDATE_FLAG_KEY) === '1') {
+        window.sessionStorage.removeItem(UPDATE_FLAG_KEY);
+        setToast({ id: Date.now(), message: 'New version loaded.' });
+      }
+    } catch {
+      // Session storage can be unavailable.
+    }
+  }, []);
+
+  // Offer an install button when the browser says the app can be installed.
+  useEffect(() => {
+    const onPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setToast({ id: Date.now(), message: 'Klæff is installed.' });
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -194,11 +308,26 @@ export default function App() {
 
   useEffect(() => {
     const warmPiano = () => preloadPiano();
-    window.addEventListener('pointerdown', warmPiano, { once: true });
-    window.addEventListener('keydown', warmPiano, { once: true });
+    // pointerdown and keydown cover desktop; touchend and click unlock audio on iOS.
+    const events = ['pointerdown', 'touchend', 'keydown', 'click'] as const;
+    events.forEach((name) => window.addEventListener(name, warmPiano, { once: true }));
     return () => {
-      window.removeEventListener('pointerdown', warmPiano);
-      window.removeEventListener('keydown', warmPiano);
+      events.forEach((name) => window.removeEventListener(name, warmPiano));
+    };
+  }, []);
+
+  // Installed apps on iOS can go silent after the app returns from the background.
+  useEffect(() => {
+    const wake = () => {
+      if (document.visibilityState === 'visible') resumeAudio();
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    window.addEventListener('pageshow', wake);
+    return () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('focus', wake);
+      window.removeEventListener('pageshow', wake);
     };
   }, []);
 
@@ -249,9 +378,36 @@ export default function App() {
   }
 
   function startNewQuestion(nextSettings: Settings = settings) {
-    const next = generateQuestion(nextSettings, question);
+    const missed = progress[nextSettings.category]?.missed ?? [];
+    const next = generateQuestionFocused(nextSettings, question, missed);
     setQuestion(next);
     resetAnswerState();
+  }
+
+  function recordResult(correct: boolean, correctId: string) {
+    const category = question.category;
+    setProgress((current) => {
+      const entry = current[category] ?? emptyProgress();
+      const nextStreak = correct ? entry.streak + 1 : 0;
+      let missed = entry.missed;
+      if (category !== 'rhythm') {
+        if (correct) {
+          missed = missed.filter((id) => id !== correctId);
+        } else {
+          missed = [correctId, ...missed.filter((id) => id !== correctId)].slice(0, MAX_MISSED);
+        }
+      }
+      return {
+        ...current,
+        [category]: {
+          answered: entry.answered + 1,
+          correct: entry.correct + (correct ? 1 : 0),
+          streak: nextStreak,
+          bestStreak: Math.max(entry.bestStreak, nextStreak),
+          missed,
+        },
+      };
+    });
   }
 
   function applySettings(patch: Partial<Settings>, restart = true) {
@@ -273,47 +429,16 @@ export default function App() {
       chosen: choiceLabel(question, choiceId),
       answer: choiceLabel(question, question.correctId),
     });
-    if (correct) {
-      const newStreak = stats.streak + 1;
-      setStats({
-        answered: stats.answered + 1,
-        correct: stats.correct + 1,
-        streak: newStreak,
-      });
-      if (newStreak > bestStreak) setBestStreak(newStreak);
-      setStatus('correct');
-    } else {
-      setStats({
-        answered: stats.answered + 1,
-        correct: stats.correct,
-        streak: 0,
-      });
-      setStatus('wrong');
-    }
+    recordResult(correct, question.correctId);
+    setStatus(correct ? 'correct' : 'wrong');
   }
 
   function handleRhythmResult(correct: boolean) {
     if (answerLock.current || status !== 'idle') return;
     answerLock.current = true;
     setLastResult({ correct, chosen: 'Your taps', answer: rhythmAnswerLabel(question) });
-
-    if (correct) {
-      const newStreak = stats.streak + 1;
-      setStats({
-        answered: stats.answered + 1,
-        correct: stats.correct + 1,
-        streak: newStreak,
-      });
-      if (newStreak > bestStreak) setBestStreak(newStreak);
-      setStatus('correct');
-    } else {
-      setStats({
-        answered: stats.answered + 1,
-        correct: stats.correct,
-        streak: 0,
-      });
-      setStatus('wrong');
-    }
+    recordResult(correct, question.correctId);
+    setStatus(correct ? 'correct' : 'wrong');
   }
 
   function handleRhythmRetry() {
@@ -356,6 +481,15 @@ export default function App() {
     applySettings({ fixedKey: id });
   }
 
+  function handleKeyFlavorChange(flavor: KeyFlavor) {
+    if (flavor === settings.keyFlavor) return;
+    const pool = keysForFlavor(flavor);
+    const fixedKey = pool.some((key) => key.id === settings.fixedKey)
+      ? settings.fixedKey
+      : pool[0].id;
+    applySettings({ keyFlavor: flavor, fixedKey });
+  }
+
   function handleClefChange(clef: ClefSetting) {
     if (clef === settings.clef) return;
     applySettings({ clef });
@@ -388,6 +522,17 @@ export default function App() {
   function handleStaffOnlyChange(value: boolean) {
     if (value === settings.staffOnly) return;
     applySettings({ staffOnly: value });
+  }
+
+  function handleNoteAccidentalsChange(value: boolean) {
+    if (value === settings.noteAccidentals) return;
+    applySettings({ noteAccidentals: value });
+  }
+
+  function handleNoteInputChange(mode: NoteInputMode) {
+    if (mode === settings.noteInput) return;
+    // Switch the input method without replacing the current note.
+    applySettings({ noteInput: mode }, false);
   }
 
   function handleAutoPlayChange(value: boolean) {
@@ -427,19 +572,45 @@ export default function App() {
   }
 
   function handleResetStats() {
-    setStats({ answered: 0, correct: 0, streak: 0 });
-    setBestStreak(0);
-    showToast('Session stats reset.');
+    const category = settings.category;
+    setProgress((current) => ({ ...current, [category]: emptyProgress() }));
+    showToast(`${meta.label} progress reset.`);
+  }
+
+  function handleClearMissed() {
+    const category = settings.category;
+    setProgress((current) => ({
+      ...current,
+      [category]: { ...(current[category] ?? emptyProgress()), missed: [] },
+    }));
+    showToast('Weak spots cleared.');
+  }
+
+  function handleVolumeChange(value: number) {
+    setVolumeState(Math.min(1, Math.max(0, value)));
+  }
+
+  async function handleInstall() {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      await installPrompt.userChoice;
+    } catch {
+      // The browser may reject the prompt. The button simply goes away.
+    }
+    setInstallPrompt(null);
   }
 
   function optionForTyped(typed: string): string | null {
     const lower = typed.toLowerCase();
     // Typed accidentals come first ("#f", "bb"); option names put them last ("f#", "bb").
     const normalized = lower.length === 2 ? `${lower[1]}${lower[0]}` : lower;
-    const option = question.options.find(
-      (choice) =>
-        choice.id.replace('♯', '#').replace('♭', 'b').toLowerCase() === normalized,
-    );
+    const option = question.options.find((choice) => {
+      let id = choice.id.replace('♯', '#').replace('♭', 'b').toLowerCase();
+      // Minor key ids end with "m" ("Am", "F#m"); the typed name leaves it out.
+      if (question.category === 'key-signatures' && id.endsWith('m')) id = id.slice(0, -1);
+      return id === normalized;
+    });
     return option ? option.id : null;
   }
 
@@ -497,6 +668,34 @@ export default function App() {
     }
   }
 
+  function intervalMatch(buffer: string): string | null {
+    const normalize = (text: string) => {
+      const head = text[0] === 'M' ? 'M' : text[0].toLowerCase();
+      return head + text.slice(1).toLowerCase();
+    };
+    const target = normalize(buffer);
+    const option = question.options.find(
+      (choice) => choice.short && normalize(choice.short) === target,
+    );
+    return option ? option.id : null;
+  }
+
+  function handleIntervalKey(key: string) {
+    if (question.category !== 'intervals' || status !== 'idle') return;
+    if (typedPrefix) {
+      const buffer = `${typedPrefix}${key}`;
+      const match = intervalMatch(buffer);
+      setTypedPrefix(null);
+      if (match) {
+        handleAnswer(match);
+      } else {
+        showToast(`${buffer} is not one of the answers.`);
+      }
+      return;
+    }
+    if (/^[mMpPtT]$/.test(key)) setTypedPrefix(key);
+  }
+
   function handleKeySignatureKey(letter: string, sharp: boolean) {
     if (question.category !== 'key-signatures' || status !== 'idle') return;
 
@@ -513,7 +712,8 @@ export default function App() {
       prefixTimer.current = window.setTimeout(() => {
         prefixTimer.current = null;
         setTypedPrefix(null);
-        handleAnswer('B');
+        const single = optionForTyped('b');
+        if (single) handleAnswer(single);
       }, 800);
       return;
     }
@@ -527,7 +727,10 @@ export default function App() {
         handleAnswer(match);
       } else {
         const symbol = typedPrefix === 'b' ? '♭' : '♯';
-        showToast(`${letter.toUpperCase()}${symbol} major is not one of the answers.`);
+        const modeWord = question.options.some((choice) => choice.label.endsWith('minor'))
+          ? 'minor'
+          : 'major';
+        showToast(`${letter.toUpperCase()}${symbol} ${modeWord} is not one of the answers.`);
       }
       return;
     }
@@ -554,7 +757,7 @@ export default function App() {
 
       if (question.category === 'note-reading' && status === 'idle') {
         const lower = event.key.toLowerCase();
-        if (event.key === '#') {
+        if (event.key === '#' || lower === 's') {
           event.preventDefault();
           handleNoteKey('', true);
           return;
@@ -566,9 +769,28 @@ export default function App() {
         }
       }
 
+      if (question.category === 'intervals' && status === 'idle') {
+        if (typedPrefix) {
+          if (/^[mMpPtT1-8]$/.test(event.key)) {
+            event.preventDefault();
+            handleIntervalKey(event.key);
+            return;
+          }
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setTypedPrefix(null);
+            return;
+          }
+        } else if (/^[mMpPtT]$/.test(event.key)) {
+          event.preventDefault();
+          handleIntervalKey(event.key);
+          return;
+        }
+      }
+
       if (question.category === 'key-signatures' && status === 'idle') {
         const lower = event.key.toLowerCase();
-        if (event.key === '#') {
+        if (event.key === '#' || lower === 's') {
           event.preventDefault();
           handleKeySignatureKey('', true);
           return;
@@ -582,12 +804,15 @@ export default function App() {
           event.preventDefault();
           clearPrefixTimer();
           setTypedPrefix(null);
-          handleAnswer('B');
+          const single = optionForTyped('b');
+          if (single) handleAnswer(single);
           return;
         }
       }
 
-      if (status === 'idle' && /^[1-9]$/.test(event.key)) {
+      const usesButtons =
+        question.category !== 'note-reading' || settings.noteInput === 'buttons';
+      if (status === 'idle' && usesButtons && /^[1-9]$/.test(event.key)) {
         const option = question.options[Number(event.key) - 1];
         if (option) {
           event.preventDefault();
@@ -631,7 +856,7 @@ export default function App() {
           </div>
 
           <div className="topbar-right">
-            <div className="stats" aria-label="Session statistics">
+            <div className="stats" aria-label={`Progress for ${meta.label}`}>
               <div className="stat">
                 <Target size={15} aria-hidden="true" />
                 <div>
@@ -655,6 +880,29 @@ export default function App() {
               </div>
             </div>
 
+            {installPrompt && (
+              <button
+                type="button"
+                className="icon-button"
+                onClick={handleInstall}
+                aria-label="Install app"
+                title="Install app"
+              >
+                <Download size={18} aria-hidden="true" />
+              </button>
+            )}
+            <label className="volume-control" title={`Volume ${Math.round(volume * 100)}%`}>
+              <span className="sr-only">Volume</span>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={volume}
+                onChange={(event) => handleVolumeChange(Number(event.target.value))}
+                aria-label="Volume"
+              />
+            </label>
             <button
               type="button"
               className="icon-button"
@@ -669,8 +917,8 @@ export default function App() {
               type="button"
               className="icon-button"
               onClick={handleResetStats}
-              aria-label="Reset session stats"
-              title="Reset session stats"
+              aria-label={`Reset progress for ${meta.label}`}
+              title={`Reset progress for ${meta.label}`}
             >
               <RotateCcw size={17} aria-hidden="true" />
             </button>
@@ -693,6 +941,8 @@ export default function App() {
                 selected={selected}
                 status={status}
                 typedPrefix={typedPrefix}
+                noteInput={settings.noteInput}
+                onNoteInputChange={handleNoteInputChange}
                 soundOn={soundOn}
                 rhythmBpm={settings.rhythmBpm}
                 rhythmClick={settings.rhythmClick}
@@ -739,13 +989,22 @@ export default function App() {
             <SettingsPanel
               settings={settings}
               poolNotice={poolNotice?.message ?? null}
+              progress={{
+                answered: stats.answered,
+                correct: stats.correct,
+                bestStreak: stats.bestStreak,
+                missedCount: stats.missed.length,
+              }}
               onKeyModeChange={handleKeyModeChange}
               onFixedKeyChange={handleFixedKeyChange}
+              onKeyFlavorChange={handleKeyFlavorChange}
+              onClearMissed={handleClearMissed}
               onClefChange={handleClefChange}
               onPresetChange={handlePresetChange}
               onToggleInterval={handleToggleInterval}
               onDirectionChange={handleDirectionChange}
               onStaffOnlyChange={handleStaffOnlyChange}
+              onNoteAccidentalsChange={handleNoteAccidentalsChange}
               onAutoPlayChange={handleAutoPlayChange}
               onRhythmLevelChange={handleRhythmLevelChange}
               onRhythmBpmChange={handleRhythmBpmChange}

@@ -31,10 +31,25 @@ const PIANO_SAMPLES: { name: string; midi: number }[] = [
 
 let audioContext: AudioContext | null = null;
 let masterGain: GainNode | null = null;
+let volume = 0.85;
+
+type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
+
+// On iOS, Web Audio counts as ambient sound and is muted by the silent switch.
+// Asking for the playback session keeps the app audible, like a music player.
+function configureAudioSession(): void {
+  try {
+    const nav = window.navigator as AudioSessionNavigator;
+    if (nav.audioSession) nav.audioSession.type = 'playback';
+  } catch {
+    // Audio Session API is optional.
+  }
+}
 const pianoBuffers = new Map<number, AudioBuffer>();
 let pianoLoad: Promise<void> | null = null;
 
 function getAudioContext(): AudioContext {
+  configureAudioSession();
   if (!audioContext) {
     const AudioContextClass =
       window.AudioContext ??
@@ -48,10 +63,16 @@ function getAudioContext(): AudioContext {
 function getMasterGain(context: AudioContext): GainNode {
   if (!masterGain) {
     masterGain = context.createGain();
-    masterGain.gain.value = 0.85;
+    masterGain.gain.value = volume;
     masterGain.connect(context.destination);
   }
   return masterGain;
+}
+
+// Volume from 0 (silent) to 1 (full). Applies to notes and metronome clicks.
+export function setVolume(value: number): void {
+  volume = Math.min(1, Math.max(0, value));
+  if (masterGain) masterGain.gain.value = volume;
 }
 
 function midiToFrequency(midi: number): number {
@@ -91,13 +112,23 @@ function loadPiano(context: AudioContext): Promise<void> {
 // Start loading the piano in the background after the first user action.
 export function preloadPiano(): void {
   try {
+    configureAudioSession();
     const context = getAudioContext();
+    if (context.state !== 'running') void context.resume().catch(() => {});
     void loadPiano(context).catch(() => {
       // The synth fallback takes over if the samples cannot load.
     });
   } catch {
     // Audio is an optional aid.
   }
+}
+
+// Wake the audio engine when the app comes back to the screen.
+// iOS can leave a home screen app's audio context silent after it was in the background.
+export function resumeAudio(): void {
+  if (!audioContext) return;
+  configureAudioSession();
+  if (audioContext.state !== 'running') void audioContext.resume().catch(() => {});
 }
 
 function findPianoSample(midi: number): { midi: number; buffer: AudioBuffer } | null {
@@ -177,7 +208,7 @@ function scheduleTone(
 
   fundamental.connect(fundamentalGain).connect(envelope);
   overtone.connect(overtoneGain).connect(envelope);
-  envelope.connect(filter).connect(context.destination);
+  envelope.connect(filter).connect(getMasterGain(context));
 
   fundamental.start(startTime);
   overtone.start(startTime);
@@ -200,7 +231,7 @@ function scheduleClick(
   envelope.gain.exponentialRampToValueAtTime(level, startTime + 0.004);
   envelope.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.07);
 
-  oscillator.connect(envelope).connect(context.destination);
+  oscillator.connect(envelope).connect(getMasterGain(context));
   oscillator.start(startTime);
   oscillator.stop(startTime + 0.09);
   return oscillator;
@@ -300,36 +331,46 @@ export function playQuestion(question: Question, mode: PlayMode, bpm = 80, swing
 
   let context: AudioContext;
   try {
+    configureAudioSession();
     context = getAudioContext();
-    if (context.state === 'suspended') {
-      void context.resume();
-    }
   } catch {
     return;
   }
 
-  void loadPiano(context)
-    .then(() => {
-      try {
-        if (context.state === 'suspended') {
-          void context.resume();
+  const play = () => {
+    if (context.state !== 'running') void context.resume().catch(() => {});
+    void loadPiano(context)
+      .then(() => {
+        if (context.state !== 'running') void context.resume().catch(() => {});
+        try {
+          scheduleQuestion(
+            context,
+            playPianoNote,
+            question,
+            mode,
+            bpm,
+            context.currentTime + 0.05,
+            swing,
+          );
+        } catch {
+          playQuestionWithFallback(context, question, mode, bpm, swing);
         }
-        scheduleQuestion(
-          context,
-          playPianoNote,
-          question,
-          mode,
-          bpm,
-          context.currentTime + 0.05,
-          swing,
-        );
-      } catch {
+      })
+      .catch(() => {
         playQuestionWithFallback(context, question, mode, bpm, swing);
-      }
-    })
-    .catch(() => {
-      playQuestionWithFallback(context, question, mode, bpm, swing);
-    });
+      });
+  };
+
+  if (context.state === 'running') {
+    play();
+    return;
+  }
+
+  // Resume inside the tap or click, then play once the context runs.
+  context
+    .resume()
+    .then(play)
+    .catch(play);
 }
 
 export interface RhythmSessionOptions {
@@ -355,9 +396,10 @@ export function startRhythmSession(options: RhythmSessionOptions): RhythmSession
   const oscillators: OscillatorNode[] = [];
 
   try {
+    configureAudioSession();
     const context = getAudioContext();
-    if (context.state === 'suspended') {
-      void context.resume();
+    if (context.state !== 'running') {
+      void context.resume().catch(() => {});
     }
     const base = context.currentTime + leadMs / 1000;
     const clickBeats = clickDuringPlay ? countInBeats + playBeats : countInBeats;

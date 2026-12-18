@@ -5,9 +5,11 @@ import {
   KEYS,
   LETTERS,
   LETTER_INDEX,
+  MINOR_KEYS,
   PRESETS,
   accidentalSymbol,
   getKey,
+  keysForFlavor,
   makeNote,
   notesInKey,
   normalizeIntervals,
@@ -19,6 +21,7 @@ import {
   type IntervalDef,
   type IntervalId,
   type KeyDef,
+  type KeyFlavor,
   type Letter,
   type Note,
   type RhythmLevel,
@@ -153,7 +156,7 @@ export const CATEGORIES: CategoryInfo[] = [
     id: 'key-signatures',
     label: 'Key signatures',
     title: 'Key signatures',
-    intro: 'Read the key signature on the staff, then choose the major key.',
+    intro: 'Read the key signature on the staff, then choose the key.',
     eyebrow: 'Key signature',
     heading: 'Name the key',
     tip: 'For sharps, go up one semitone from the last sharp. For flats, the second to last flat names the key.',
@@ -262,9 +265,19 @@ const DEGREE_QUALITY: TriadQuality[] = [
   'diminished',
 ];
 
-const ROMAN_NUMERALS = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
+// Diatonic triads in a natural minor key: i ii° III iv v VI VII
+const DEGREE_QUALITY_MINOR: TriadQuality[] = [
+  'minor',
+  'diminished',
+  'major',
+  'minor',
+  'minor',
+  'major',
+  'major',
+];
 
-const RANDOM_KEYS = KEYS.filter((key) => key.accidentals <= 5);
+const ROMAN_NUMERALS = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
+const ROMAN_NUMERALS_MINOR = ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'];
 
 function shuffle<T>(items: T[]): T[] {
   const copy = [...items];
@@ -292,13 +305,18 @@ function rangeFor(clef: ClefId, staffOnly: boolean): { low: number; high: number
     : { low: config.ledgerLowMidi, high: config.ledgerHighMidi };
 }
 
-function pickKey(settings: Settings, previous: Question | null): KeyDef {
-  if (settings.keyMode === 'fixed') return getKey(settings.fixedKey);
-  let key = pick(RANDOM_KEYS);
-  if (previous && RANDOM_KEYS.length > 1) {
+function pickKey(settings: Settings, previous: Question | null, flavor: KeyFlavor = 'major'): KeyDef {
+  const pool = keysForFlavor(flavor);
+  if (settings.keyMode === 'fixed') {
+    return pool.find((key) => key.id === settings.fixedKey) ?? pool[0];
+  }
+  const readable = pool.filter((key) => key.accidentals <= 5);
+  const randomPool = readable.length > 0 ? readable : pool;
+  let key = pick(randomPool);
+  if (previous && randomPool.length > 1) {
     let tries = 0;
     while (key.id === previous.key.id && tries < 10) {
-      key = pick(RANDOM_KEYS);
+      key = pick(randomPool);
       tries += 1;
     }
   }
@@ -502,18 +520,19 @@ function generateNoteQuestion(
   previous: NoteQuestion | null,
   id: number,
 ): NoteQuestion {
-  const key = pickKey(settings, previous);
+  const key = pickKey(settings, previous, settings.keyFlavor);
   const clef = pickClef(settings, previous);
 
-  let candidates = readingNotes(
-    key,
+  const collect = (low: number, high: number) =>
+    settings.noteAccidentals ? readingNotes(key, low, high) : notesInKey(key, low, high);
+  let candidates = collect(
     rangeFor(clef, settings.staffOnly).low,
     rangeFor(clef, settings.staffOnly).high,
   );
   if (candidates.length === 0) {
-    candidates = readingNotes(key, rangeFor(clef, false).low, rangeFor(clef, false).high);
+    candidates = collect(rangeFor(clef, false).low, rangeFor(clef, false).high);
   }
-  if (candidates.length === 0) candidates = readingNotes(key, 0, 127);
+  if (candidates.length === 0) candidates = collect(0, 127);
 
   let note = pick(candidates);
   if (previous && candidates.length > 1) {
@@ -523,9 +542,9 @@ function generateNoteQuestion(
 
   const correct = note.name;
   // Every note name used by the exercise is a possible answer, in note order C to B.
-  const names = readingStepsForKey(key).map(
-    (step) => `${step.letter}${accidentalSymbol(step.accidental)}`,
-  );
+  const names = settings.noteAccidentals
+    ? readingStepsForKey(key).map((step) => `${step.letter}${accidentalSymbol(step.accidental)}`)
+    : LETTERS.map((letter) => `${letter}${accidentalSymbol(key.keyAccidentals[letter])}`);
   const options: Choice[] = names.map((name) => ({ id: name, label: name }));
 
   const keyAccidental = key.keyAccidentals[note.letter];
@@ -579,7 +598,7 @@ function generateChordQuestion(
   previous: ChordQuestion | null,
   id: number,
 ): ChordQuestion {
-  const key = pickKey(settings, previous);
+  const key = pickKey(settings, previous, settings.keyFlavor);
   const clef = pickClef(settings, previous);
 
   const collect = (range: { low: number; high: number }) => {
@@ -609,7 +628,9 @@ function generateChordQuestion(
   }
 
   const { degree, notes } = chosen;
-  const quality = DEGREE_QUALITY[degree];
+  const degreeQualities = key.mode === 'minor' ? DEGREE_QUALITY_MINOR : DEGREE_QUALITY;
+  const romanNumerals = key.mode === 'minor' ? ROMAN_NUMERALS_MINOR : ROMAN_NUMERALS;
+  const quality = degreeQualities[degree];
   const root = notes[0];
   const qualityLabel = TRIAD_TYPES.find((type) => type.id === quality)?.label ?? 'Major triad';
   const names = notes.map((note) => note.name).join('–');
@@ -625,7 +646,7 @@ function generateChordQuestion(
     correctId: quality,
     options: shuffle(TRIAD_TYPES).map((type) => ({ id: type.id, label: type.label })),
     feedbackText: `${names} is a ${quality} triad on ${root.name}: chord ${
-      ROMAN_NUMERALS[degree]
+      romanNumerals[degree]
     } in ${key.name}.`,
     metaLine: `${key.name} · ${CLEFS[clef].name} clef`,
     directionLabel: 'Chord',
@@ -806,17 +827,22 @@ export function evaluateRhythm(
 }
 
 function generateKeySignatureQuestion(
+  settings: Settings,
   previous: KeySignatureQuestion | null,
   id: number,
 ): KeySignatureQuestion {
-  let key = pick(KEYS);
-  if (previous && KEYS.length > 1) {
-    const fresh = KEYS.filter((item) => item.id !== previous.key.id);
+  // With "Both", each question picks one mode and shows that mode's answers.
+  const mode: 'major' | 'minor' =
+    settings.keyFlavor === 'both' ? pick(['major', 'minor'] as const) : settings.keyFlavor;
+  const pool = mode === 'minor' ? MINOR_KEYS : KEYS;
+  let key = pick(pool);
+  if (previous && pool.length > 1) {
+    const fresh = pool.filter((item) => item.id !== previous.key.id);
     if (fresh.length > 0) key = pick(fresh);
   }
 
-  // Every major key is a possible answer, in circle-of-fifths order.
-  const options: Choice[] = KEYS.map((item) => ({
+  // Every key of the chosen mode is a possible answer, in circle-of-fifths order.
+  const options: Choice[] = pool.map((item) => ({
     id: item.id,
     label: item.name,
   }));
@@ -831,7 +857,7 @@ function generateKeySignatureQuestion(
     correctId: key.id,
     options,
     feedbackText: `The key signature has ${signature}: ${key.name}.`,
-    metaLine: 'Treble clef · Major key',
+    metaLine: `Treble clef · ${mode === 'minor' ? 'Minor key' : 'Major key'}`,
     directionLabel: 'Key signature',
     staffHint: 'Read the key signature',
     staffAria: `Music staff with the key signature of ${key.name} in treble clef.`,
@@ -850,8 +876,24 @@ export function generateQuestion(settings: Settings, previous?: Question | null)
     case 'rhythm':
       return generateRhythmQuestion(settings, prev as RhythmQuestion | null, id);
     case 'key-signatures':
-      return generateKeySignatureQuestion(prev as KeySignatureQuestion | null, id);
+      return generateKeySignatureQuestion(settings, prev as KeySignatureQuestion | null, id);
     default:
       return generateIntervalQuestion(settings, prev as IntervalQuestion | null, id);
   }
+}
+
+// Weak spots: some questions repeat an answer the learner has missed recently.
+export function generateQuestionFocused(
+  settings: Settings,
+  previous: Question | null | undefined,
+  missedIds: string[],
+): Question {
+  const regular = generateQuestion(settings, previous);
+  if (missedIds.length === 0 || settings.category === 'rhythm') return regular;
+  if (Math.random() > 0.4) return regular;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const candidate = generateQuestion(settings, previous);
+    if (missedIds.includes(candidate.correctId)) return candidate;
+  }
+  return regular;
 }

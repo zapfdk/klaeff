@@ -17,11 +17,13 @@ import {
   PRESETS,
   PRESET_LABELS,
   getPresetFor,
+  keysForFlavor,
   normalizeIntervals,
   type ClefSetting,
   type Direction,
   type IntervalId,
   type IntervalPresetId,
+  type KeyFlavor,
   type KeyMode,
   type RhythmLevel,
   type RhythmMeter,
@@ -32,13 +34,17 @@ import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS } from '../music/exercises'
 interface SettingsPanelProps {
   settings: Settings;
   poolNotice: string | null;
+  progress: { answered: number; correct: number; bestStreak: number; missedCount: number };
   onKeyModeChange: (mode: KeyMode) => void;
   onFixedKeyChange: (id: string) => void;
+  onKeyFlavorChange: (flavor: KeyFlavor) => void;
+  onClearMissed: () => void;
   onClefChange: (clef: ClefSetting) => void;
   onPresetChange: (preset: IntervalPresetId) => void;
   onToggleInterval: (id: IntervalId) => void;
   onDirectionChange: (direction: Direction) => void;
   onStaffOnlyChange: (value: boolean) => void;
+  onNoteAccidentalsChange: (value: boolean) => void;
   onAutoPlayChange: (value: boolean) => void;
   onRhythmLevelChange: (level: RhythmLevel) => void;
   onRhythmBpmChange: (bpm: number) => void;
@@ -67,13 +73,17 @@ const PRESET_ORDER: IntervalPresetId[] = ['starter', 'common', 'all'];
 export function SettingsPanel({
   settings,
   poolNotice,
+  progress,
   onKeyModeChange,
   onFixedKeyChange,
+  onKeyFlavorChange,
+  onClearMissed,
   onClefChange,
   onPresetChange,
   onToggleInterval,
   onDirectionChange,
   onStaffOnlyChange,
+  onNoteAccidentalsChange,
   onAutoPlayChange,
   onRhythmLevelChange,
   onRhythmBpmChange,
@@ -81,11 +91,17 @@ export function SettingsPanel({
   onRhythmClickChange,
   onRhythmSwingChange,
 }: SettingsPanelProps) {
-  const currentKey = KEYS.find((key) => key.id === settings.fixedKey) ?? KEYS[0];
+  const category = settings.category;
+  const keyOptions = category === 'intervals' ? KEYS : keysForFlavor(settings.keyFlavor);
+  const currentKey = keyOptions.find((key) => key.id === settings.fixedKey) ?? keyOptions[0];
   const activePreset = getPresetFor(settings.intervals);
   const selectedIds = normalizeIntervals(settings.intervals);
-
-  const category = settings.category;
+  const flavorLabel =
+    settings.keyFlavor === 'both'
+      ? 'Major and minor'
+      : settings.keyFlavor === 'minor'
+        ? 'Minor keys'
+        : 'Major keys';
   const usesKeyAndClef =
     category === 'intervals' || category === 'note-reading' || category === 'chords';
   const usesAudio = category !== 'key-signatures';
@@ -112,8 +128,31 @@ export function SettingsPanel({
 
       {category === 'key-signatures' && (
         <section className="setting-group">
+          <div className="setting-label-row">
+            <span className="setting-label">Keys</span>
+            <span>{flavorLabel}</span>
+          </div>
+
+          <div className="segmented three" role="group" aria-label="Key type">
+            {(['major', 'minor', 'both'] as KeyFlavor[]).map((flavor) => (
+              <button
+                key={flavor}
+                type="button"
+                className={settings.keyFlavor === flavor ? 'is-active' : ''}
+                onClick={() => onKeyFlavorChange(flavor)}
+                aria-pressed={settings.keyFlavor === flavor}
+              >
+                {flavor === 'major' ? 'Major' : flavor === 'minor' ? 'Minor' : 'Both'}
+              </button>
+            ))}
+          </div>
+
           <p className="setting-help">
-            There is nothing to set up here. Each question shows a key signature from all major keys.
+            {settings.keyFlavor === 'both'
+              ? 'Each question picks major or minor and shows the 14 keys of that mode.'
+              : settings.keyFlavor === 'minor'
+                ? 'Each question shows a minor key signature and all 14 minor keys.'
+                : 'Each question shows a major key signature and all 14 major keys.'}
           </p>
         </section>
       )}
@@ -236,6 +275,29 @@ export function SettingsPanel({
 
       {usesKeyAndClef && (
         <section className="setting-group">
+          {category !== 'intervals' && (
+            <>
+              <div className="setting-label-row">
+                <span className="setting-label">Keys</span>
+                <span>{flavorLabel}</span>
+              </div>
+
+              <div className="segmented three" role="group" aria-label="Key type">
+                {(['major', 'minor', 'both'] as KeyFlavor[]).map((flavor) => (
+                  <button
+                    key={flavor}
+                    type="button"
+                    className={settings.keyFlavor === flavor ? 'is-active' : ''}
+                    onClick={() => onKeyFlavorChange(flavor)}
+                    aria-pressed={settings.keyFlavor === flavor}
+                  >
+                    {flavor === 'major' ? 'Major' : flavor === 'minor' ? 'Minor' : 'Both'}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
           <div className="setting-label-row">
             <span className="setting-label">Key</span>
             <span>{settings.keyMode === 'fixed' ? 'Same key each time' : 'New key each time'}</span>
@@ -268,7 +330,7 @@ export function SettingsPanel({
                   onChange={(event) => onFixedKeyChange(event.target.value)}
                   aria-label="Fixed key"
                 >
-                  {KEYS.map((key) => (
+                  {keyOptions.map((key) => (
                     <option key={key.id} value={key.id}>
                       {key.name}
                     </option>
@@ -427,6 +489,25 @@ export function SettingsPanel({
           </div>
 
           <div className="toggle-list">
+            {category === 'note-reading' && (
+              <div className="toggle-row">
+                <div>
+                  <p className="toggle-title">Accidentals</p>
+                  <p className="toggle-desc">Show notes with sharp, flat and natural signs.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.noteAccidentals}
+                  aria-label="Accidentals"
+                  className={`switch ${settings.noteAccidentals ? 'is-on' : ''}`}
+                  onClick={() => onNoteAccidentalsChange(!settings.noteAccidentals)}
+                >
+                  <span />
+                </button>
+              </div>
+            )}
+
             {usesKeyAndClef && (
               <div className="toggle-row">
                 <div>
@@ -466,6 +547,36 @@ export function SettingsPanel({
         </section>
       )}
 
+      <section className="setting-group">
+        <div className="setting-label-row">
+          <span className="setting-label">Progress</span>
+          <span>{progress.answered} answered</span>
+        </div>
+        <p className="setting-help">
+          {progress.answered === 0
+            ? 'Your answers are saved on this device for each exercise.'
+            : `${progress.correct} correct · best streak ${progress.bestStreak}. Saved on this device.`}
+        </p>
+
+        {category !== 'rhythm' && (
+          <>
+            <div className="setting-label-row rhythm-option-row">
+              <span className="setting-label">Weak spots</span>
+              <span>{progress.missedCount} to review</span>
+            </div>
+            <p className="setting-help">
+              {progress.missedCount === 0
+                ? 'Questions you miss come back more often.'
+                : 'Missed answers come back more often until you get them right.'}
+            </p>
+            {progress.missedCount > 0 && (
+              <button type="button" className="ghost-button" onClick={onClearMissed}>
+                Clear weak spots
+              </button>
+            )}
+          </>
+        )}
+      </section>
     </aside>
   );
 }

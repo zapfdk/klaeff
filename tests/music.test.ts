@@ -1,0 +1,384 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ALL_KEYS,
+  DEFAULT_SETTINGS,
+  INTERVALS,
+  KEYS,
+  LETTER_INDEX,
+  MINOR_KEYS,
+  accidentalSymbol,
+  getKey,
+  keysForFlavor,
+  makeNote,
+  notesInKey,
+  transposeByInterval,
+  type Settings,
+} from '../src/music/theory';
+import {
+  RHYTHM_LEVELS,
+  evaluateRhythm,
+  generateQuestion,
+  generateQuestionFocused,
+  rhythmTiming,
+  type ChordQuestion,
+  type KeySignatureQuestion,
+  type NoteQuestion,
+  type Question,
+  type RhythmQuestion,
+} from '../src/music/exercises';
+
+function settings(patch: Partial<Settings> = {}): Settings {
+  return {
+    ...DEFAULT_SETTINGS,
+    intervals: [...DEFAULT_SETTINGS.intervals],
+    ...patch,
+  };
+}
+
+describe('intervals', () => {
+  it('spells intervals from the lower note', () => {
+    const c4 = makeNote(LETTER_INDEX.C, 0, 4);
+    expect(transposeByInterval(c4, INTERVALS.M3)?.display).toBe('E4');
+    expect(transposeByInterval(c4, INTERVALS.m3)?.display).toBe('E♭4');
+    expect(transposeByInterval(c4, INTERVALS.P5)?.display).toBe('G4');
+    expect(transposeByInterval(c4, INTERVALS.P8)?.display).toBe('C5');
+
+    const b3 = makeNote(LETTER_INDEX.B, 0, 3);
+    expect(transposeByInterval(b3, INTERVALS.M2)?.display).toBe('C♯4');
+
+    const bb3 = makeNote(LETTER_INDEX.B, -1, 3);
+    expect(transposeByInterval(bb3, INTERVALS.M2)?.display).toBe('C4');
+  });
+
+  it('has matching semitone counts for every interval', () => {
+    expect(INTERVALS.m2.semitones).toBe(1);
+    expect(INTERVALS.TT.semitones).toBe(6);
+    expect(INTERVALS.M7.semitones).toBe(11);
+    expect(INTERVALS.P8.semitones).toBe(12);
+  });
+});
+
+describe('keys', () => {
+  it('has 14 major keys and 14 relative minor keys', () => {
+    expect(KEYS).toHaveLength(14);
+    expect(MINOR_KEYS).toHaveLength(14);
+    expect(ALL_KEYS).toHaveLength(28);
+    expect(keysForFlavor('major')).toHaveLength(14);
+    expect(keysForFlavor('minor')).toHaveLength(14);
+    expect(keysForFlavor('both')).toHaveLength(28);
+  });
+
+  it('sets key signature accidentals for major and minor keys', () => {
+    expect(getKey('G').keyAccidentals.F).toBe(1);
+    expect(getKey('F').keyAccidentals.B).toBe(-1);
+    expect(getKey('C').accidentals).toBe(0);
+    expect(getKey('Am').name).toBe('A minor');
+    expect(getKey('Am').accidentals).toBe(0);
+    expect(getKey('Dm').keyAccidentals.B).toBe(-1);
+    expect(getKey('Em').keyAccidentals.F).toBe(1);
+    expect(getKey('Dm').mode).toBe('minor');
+  });
+
+  it('gives a relative minor the same key signature as its major key', () => {
+    const pairs: [string, string][] = [
+      ['C', 'Am'],
+      ['G', 'Em'],
+      ['F', 'Dm'],
+      ['Bb', 'Gm'],
+      ['F#', 'D#m'],
+      ['Gb', 'Ebm'],
+    ];
+    for (const [majorId, minorId] of pairs) {
+      const major = getKey(majorId);
+      const minor = getKey(minorId);
+      expect(minor.keyAccidentals).toEqual(major.keyAccidentals);
+      expect(minor.vex).toBe(major.vex);
+    }
+  });
+
+  it('builds the natural minor scale for minor keys', () => {
+    const aMinor = getKey('Am');
+    expect(aMinor.degrees.map((degree) => degree.letter).join('')).toBe('ABCDEFG');
+    expect(aMinor.degrees.map((degree) => degree.accidental)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    const dMinor = getKey('Dm');
+    expect(dMinor.degrees.map((degree) => degree.letter).join('')).toBe('DEFGABC');
+    expect(dMinor.degrees[5]).toEqual({ letter: 'B', accidental: -1 });
+    expect(notesInKey(aMinor, 69, 69)).toHaveLength(1);
+  });
+});
+
+describe('note reading', () => {
+  it('offers 12 answers with accidentals on in C major', () => {
+    const question = generateQuestion(
+      settings({ category: 'note-reading', keyMode: 'fixed', fixedKey: 'C', noteAccidentals: true }),
+      null,
+    ) as NoteQuestion;
+    expect(question.options).toHaveLength(12);
+    expect(question.options.map((option) => option.id)).toContain('F♯');
+    expect(question.options.map((option) => option.id)).toContain('C♯');
+    expect(question.options.map((option) => option.id)).not.toContain('D♭');
+    expect(question.options.some((option) => option.id === question.correctId)).toBe(true);
+  });
+
+  it('offers the 7 key notes with accidentals off', () => {
+    const question = generateQuestion(
+      settings({
+        category: 'note-reading',
+        keyMode: 'fixed',
+        fixedKey: 'G',
+        noteAccidentals: false,
+      }),
+      null,
+    ) as NoteQuestion;
+    expect(question.options.map((option) => option.id)).toEqual([
+      'C',
+      'D',
+      'E',
+      'F♯',
+      'G',
+      'A',
+      'B',
+    ]);
+    expect(question.options.some((option) => option.id === question.correctId)).toBe(true);
+  });
+
+  it('uses flats in flat keys, including minor flat keys', () => {
+    const fMajor = generateQuestion(
+      settings({ category: 'note-reading', keyMode: 'fixed', fixedKey: 'F', noteAccidentals: true }),
+      null,
+    ) as NoteQuestion;
+    expect(fMajor.options).toHaveLength(11);
+    expect(fMajor.options.map((option) => option.id)).toContain('D♭');
+    expect(fMajor.options.map((option) => option.id)).not.toContain('B');
+
+    const dMinor = generateQuestion(
+      settings({
+        category: 'note-reading',
+        keyMode: 'fixed',
+        fixedKey: 'Dm',
+        keyFlavor: 'minor',
+        noteAccidentals: true,
+      }),
+      null,
+    ) as NoteQuestion;
+    expect(dMinor.key.name).toBe('D minor');
+    expect(dMinor.options).toHaveLength(11);
+    expect(dMinor.options.map((option) => option.id)).toContain('B♭');
+  });
+
+  it('keeps every generated note reading answer inside the options', () => {
+    for (const fixedKey of ['C', 'F', 'G', 'Bb', 'Am', 'Dm']) {
+      const pool = keysForFlavor(getKey(fixedKey).mode === 'minor' ? 'minor' : 'major');
+      expect(pool.some((key) => key.id === fixedKey)).toBe(true);
+      for (let i = 0; i < 25; i += 1) {
+        const question = generateQuestion(
+          settings({
+            category: 'note-reading',
+            keyMode: 'fixed',
+            fixedKey,
+            keyFlavor: getKey(fixedKey).mode === 'minor' ? 'minor' : 'major',
+            clef: 'treble',
+            noteAccidentals: true,
+          }),
+          null,
+        ) as NoteQuestion;
+        expect(question.options.some((option) => option.id === question.correctId)).toBe(true);
+        expect(question.feedbackText).toContain(question.note.display);
+      }
+    }
+  });
+
+  it('supports random keys in both major and minor', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 60; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'note-reading',
+          keyMode: 'random',
+          keyFlavor: 'both',
+          clef: 'treble',
+        }),
+        null,
+      ) as NoteQuestion;
+      seen.add(question.key.mode);
+      expect(ALL_KEYS.some((key) => key.id === question.key.id)).toBe(true);
+    }
+    expect(seen.has('major')).toBe(true);
+    expect(seen.has('minor')).toBe(true);
+  });
+});
+
+describe('chords', () => {
+  it('marks the chord quality from the scale degree', () => {
+    for (const [fixedKey, flavor, expected] of [
+      ['C', 'major', { major: true, minor: true, diminished: true, augmented: false }],
+      ['Am', 'minor', { major: true, minor: true, diminished: true, augmented: false }],
+    ] as const) {
+      const seen = new Set<string>();
+      for (let i = 0; i < 80; i += 1) {
+        const question = generateQuestion(
+          settings({
+            category: 'chords',
+            keyMode: 'fixed',
+            fixedKey,
+            keyFlavor: flavor,
+            clef: 'treble',
+          }),
+          null,
+        ) as ChordQuestion;
+        seen.add(question.correctId);
+        expect(question.options).toHaveLength(4);
+        expect(question.options.some((option) => option.id === question.correctId)).toBe(true);
+        expect(question.key.name).toContain(flavor === 'minor' ? 'minor' : 'major');
+      }
+      expect(seen.has('augmented')).toBe(expected.augmented);
+      expect(seen.has('major')).toBe(expected.major);
+      expect(seen.has('minor')).toBe(expected.minor);
+    }
+  });
+
+  it('uses minor roman numerals and qualities in a minor key', () => {
+    const aMinor = getKey('Am');
+    for (let i = 0; i < 60; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'chords',
+          keyMode: 'fixed',
+          fixedKey: 'Am',
+          keyFlavor: 'minor',
+          clef: 'treble',
+        }),
+        null,
+      ) as ChordQuestion;
+      const numerals = ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'];
+      const qualityForDegree = ['minor', 'diminished', 'major', 'minor', 'minor', 'major', 'major'];
+      expect(question.correctId).toBe(qualityForDegree[question.degree]);
+      expect(question.feedbackText).toContain(`chord ${numerals[question.degree]} in A minor`);
+      expect(question.feedbackText).toContain(accidentalSymbol(0) ? '' : 'A minor');
+      expect(aMinor.mode).toBe('minor');
+    }
+  });
+});
+
+describe('key signatures', () => {
+  it('shows 14 major keys for the major setting', () => {
+    for (let i = 0; i < 12; i += 1) {
+      const question = generateQuestion(
+        settings({ category: 'key-signatures', keyFlavor: 'major' }),
+        null,
+      ) as KeySignatureQuestion;
+      expect(question.options).toHaveLength(14);
+      expect(question.options.every((option) => option.label.endsWith('major'))).toBe(true);
+      expect(question.key.mode).toBe('major');
+      expect(question.metaLine).toContain('Major key');
+    }
+  });
+
+  it('shows 14 minor keys for the minor setting', () => {
+    for (let i = 0; i < 12; i += 1) {
+      const question = generateQuestion(
+        settings({ category: 'key-signatures', keyFlavor: 'minor' }),
+        null,
+      ) as KeySignatureQuestion;
+      expect(question.options).toHaveLength(14);
+      expect(question.options.every((option) => option.label.endsWith('minor'))).toBe(true);
+      expect(question.key.mode).toBe('minor');
+      expect(question.metaLine).toContain('Minor key');
+      expect(question.options.some((option) => option.id === question.correctId)).toBe(true);
+    }
+  });
+
+  it('mixes major and minor questions in the both setting', () => {
+    const modes = new Set<string>();
+    for (let i = 0; i < 50; i += 1) {
+      const question = generateQuestion(
+        settings({ category: 'key-signatures', keyFlavor: 'both' }),
+        null,
+      ) as KeySignatureQuestion;
+      modes.add(question.key.mode);
+      const labels = question.options.map((option) => option.label);
+      expect(question.options).toHaveLength(14);
+      expect(labels.every((label) => label.endsWith(question.key.mode))).toBe(true);
+    }
+    expect(modes.has('major')).toBe(true);
+    expect(modes.has('minor')).toBe(true);
+  });
+});
+
+describe('rhythm', () => {
+  it('builds rhythms that fill the bar and pass with exact taps', () => {
+    for (const level of RHYTHM_LEVELS) {
+      for (let i = 0; i < 15; i += 1) {
+        const question = generateQuestion(
+          settings({
+            category: 'rhythm',
+            rhythmLevel: level.id,
+            rhythmMeter: 'auto',
+            rhythmBpm: 80,
+          }),
+          null,
+        ) as RhythmQuestion;
+        const total = question.steps.reduce((sum, step) => sum + step.beats, 0);
+        expect(total).toBeCloseTo(question.beatsPerBar, 5);
+        const taps = rhythmTiming(question, false).map((timing) => timing.onset);
+        expect(evaluateRhythm(question, taps, false)).toBe(true);
+        expect(evaluateRhythm(question, taps.slice(1), false)).toBe(false);
+        const late = taps.map((tap, index) => (index === 0 ? tap + 0.5 : tap));
+        expect(evaluateRhythm(question, late, false)).toBe(false);
+      }
+    }
+  });
+
+  it('swings pairs of eighth notes', () => {
+    const question = {
+      id: 1,
+      category: 'rhythm',
+      clef: 'treble',
+      key: getKey('C'),
+      steps: [
+        { valueId: 'eighth', name: 'Eighth note', shortName: 'eighth', duration: '8', beats: 0.5, onset: 0 },
+        { valueId: 'eighth', name: 'Eighth note', shortName: 'eighth', duration: '8', beats: 0.5, onset: 0.5 },
+        { valueId: 'quarter', name: 'Quarter note', shortName: 'quarter', duration: 'q', beats: 1, onset: 1 },
+      ],
+      beatsPerBar: 2,
+      level: 2,
+      correctId: 'rhythm',
+      options: [],
+      feedbackText: '',
+      metaLine: '',
+      directionLabel: '',
+      staffHint: '',
+      staffAria: '',
+    } as RhythmQuestion;
+
+    expect(rhythmTiming(question, false)).toEqual([
+      { onset: 0, beats: 0.5 },
+      { onset: 0.5, beats: 0.5 },
+      { onset: 1, beats: 1 },
+    ]);
+    const swung = rhythmTiming(question, true);
+    expect(swung[0]).toEqual({ onset: 0, beats: 2 / 3 });
+    expect(swung[1].onset).toBeCloseTo(2 / 3, 6);
+    expect(evaluateRhythm(question, [0, 2 / 3, 1.05], true)).toBe(true);
+    expect(evaluateRhythm(question, [0, 0.5, 1], true)).toBe(false);
+  });
+});
+
+describe('weak spots', () => {
+  it('offers missed answers more often', () => {
+    const config = settings({ category: 'key-signatures', keyFlavor: 'major' });
+    let hits = 0;
+    for (let i = 0; i < 240; i += 1) {
+      const question = generateQuestionFocused(config, null, ['G']);
+      if (question.correctId === 'G') hits += 1;
+    }
+    // Baseline is 1/14 (about 17 of 240). The focused generator gives about 24%.
+    expect(hits).toBeGreaterThan(30);
+  });
+
+  it('leaves rhythm questions alone', () => {
+    const config = settings({ category: 'rhythm' });
+    const question: Question = generateQuestionFocused(config, null, ['G']);
+    expect(question.category).toBe('rhythm');
+  });
+});

@@ -23,6 +23,11 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!hadController || reloading) return;
       reloading = true;
+      try {
+        window.sessionStorage.setItem('klaeff-updated', '1');
+      } catch {
+        // Session storage can be unavailable.
+      }
       window.location.reload();
     });
 

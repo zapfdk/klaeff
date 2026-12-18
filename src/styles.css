@@ -376,6 +376,35 @@ select:focus-visible {
   transform: translateY(-1px);
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.volume-control {
+  display: flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 6px;
+  background: rgba(255, 253, 248, 0.72);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.volume-control input[type='range'] {
+  width: 68px;
+  height: 24px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .content {
   width: 100%;
   max-width: 1440px;
@@ -769,6 +798,199 @@ kbd {
 .keyboard-hint kbd {
   margin: 0 1px;
   font-size: 11px;
+}
+
+/* Note reading input switch */
+
+.input-switch {
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  margin-bottom: 10px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.input-switch button {
+  padding: 5px 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.input-switch button.is-active {
+  color: var(--ink);
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgba(35, 45, 38, 0.08),
+    0 0 0 1px rgba(27, 42, 36, 0.04);
+}
+
+.piano-input {
+  padding: 10px 8px 8px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.piano {
+  position: relative;
+  display: flex;
+  height: 150px;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.piano-key {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  cursor: pointer;
+  border: 1px solid var(--line-strong);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.piano-key.white {
+  flex: 1 1 0;
+  padding-bottom: 8px;
+  margin-right: -1px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  background: #fff;
+  border-radius: 0 0 8px 8px;
+}
+
+.piano-key.black {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  width: calc(100% / 7 * 0.62);
+  height: 62%;
+  padding-bottom: 6px;
+  color: #f7f2e8;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--ink);
+  border-color: var(--ink);
+  border-radius: 0 0 6px 6px;
+  transform: translateX(-50%);
+}
+
+.piano-key:disabled {
+  cursor: default;
+}
+
+.piano-key:not(:disabled):hover {
+  background: var(--accent-soft);
+}
+
+.piano-key.black:not(:disabled):hover {
+  color: #fff;
+  background: var(--accent-dark);
+}
+
+.piano-key.is-correct {
+  color: #fff;
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.piano-key.is-wrong {
+  color: #fff;
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.piano-key.is-dimmed,
+.piano-key.is-disabled {
+  opacity: 0.4;
+}
+
+.fretboard-input {
+  max-width: 520px;
+  padding: 8px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.fret-row {
+  display: grid;
+  grid-template-columns: 20px repeat(6, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
+  margin-top: 3px;
+}
+
+.fret-row.fret-header {
+  margin-top: 0;
+}
+
+.fret-string-label,
+.fret-number {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.fret-cell {
+  min-height: 34px;
+  padding: 2px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.fret-cell.is-open {
+  background: var(--card);
+  border-style: dashed;
+}
+
+.fret-cell:disabled {
+  cursor: default;
+}
+
+.fret-cell:not(:disabled):hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.fret-cell.is-correct {
+  color: #fff;
+  background: var(--green);
+  border-color: var(--green);
+}
+
+.fret-cell.is-wrong {
+  color: #fff;
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.fret-cell.is-dimmed,
+.fret-cell.is-disabled {
+  opacity: 0.4;
 }
 
 .option-button {
@@ -1630,52 +1852,283 @@ kbd {
 }
 
 @media (max-width: 640px) {
+  /* Compact header: one row for brand and categories, one row for stats. */
+  .sidebar {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+  }
+
+  .brand {
+    gap: 6px;
+  }
+
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+  }
+
+  .brand-name {
+    font-size: 17px;
+  }
+
+  .nav {
+    flex: 1;
+    gap: 3px;
+    padding-right: 16px;
+    padding-bottom: 0;
+  }
+
+  .nav-item {
+    padding: 5px 8px;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+
+  .nav-item svg {
+    width: 14px;
+    height: 14px;
+  }
+
   .topbar {
-    flex-wrap: wrap;
-    gap: 10px;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 6px 10px;
   }
 
   .topbar-left {
-    width: 100%;
+    display: none;
   }
 
   .topbar-right {
+    flex: 1;
     justify-content: space-between;
-    width: 100%;
+    gap: 6px;
+    width: auto;
   }
 
   .stats {
     flex: 1;
     justify-content: space-between;
+    padding: 3px 4px;
+    border-radius: 12px;
   }
 
   .stat {
     flex: 1;
+    gap: 5px;
     justify-content: center;
-    padding: 4px 6px;
+    padding: 2px 4px;
   }
 
+  .stat svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  .stat-label {
+    font-size: 8px;
+  }
+
+  .stat-value {
+    font-size: 12.5px;
+  }
+
+  .icon-button {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+
+  .icon-button svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .volume-control {
+    height: 30px;
+    padding: 0 3px;
+  }
+
+  .volume-control input[type='range'] {
+    width: 44px;
+  }
+
+  .content {
+    padding: 10px 12px 26px;
+  }
+
+  /* The exercise card itself names the task, so the page title block goes away. */
   .content-intro {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
+    display: none;
   }
 
   .exercise-card {
-    padding: 20px;
+    padding: 12px;
+    border-radius: 20px;
   }
 
   .exercise-top {
-    flex-direction: column;
-    gap: 12px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin-bottom: 10px;
+  }
+
+  .eyebrow {
+    margin-bottom: 2px;
+    font-size: 9px;
+  }
+
+  .exercise-top h2 {
+    font-size: 20px;
   }
 
   .exercise-meta {
     justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .meta-chip {
+    gap: 4px;
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+
+  .meta-chip svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .ghost-button {
+    padding: 4px 6px;
+    font-size: 10.5px;
+  }
+
+  .staff-card {
+    padding: 8px 6px 10px;
+    border-radius: 16px;
+  }
+
+  .staff-card-top {
+    padding: 0 4px;
+    font-size: 9px;
+  }
+
+  .staff-host {
+    min-height: 200px;
+  }
+
+  .play-button {
+    padding: 6px 10px;
+    font-size: 11.5px;
+  }
+
+  .tap-pad {
+    min-height: 68px;
+    border-radius: 16px;
+    font-size: 15px;
+  }
+
+  .next-button {
+    padding: 7px 10px;
+    font-size: 11.5px;
+  }
+
+  .segmented button {
+    padding: 6px 4px;
+    font-size: 10.5px;
+  }
+
+  .answer-section {
+    margin-top: 12px;
+  }
+
+  .answer-heading {
+    margin-bottom: 8px;
+  }
+
+  .options-grid,
+  .options-grid.is-many {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .option-button {
+    min-height: 42px;
+    padding: 6px 8px;
+    column-gap: 7px;
+    border-radius: 11px;
+  }
+
+  .option-key {
+    width: 19px;
+    height: 19px;
+    font-size: 8.5px;
+    border-radius: 6px;
+  }
+
+  .option-label {
+    font-size: 13px;
+  }
+
+  .option-short {
+    font-size: 14px;
+  }
+
+  .option-name {
+    font-size: 9.5px;
+  }
+
+  .keyboard-hint {
+    margin-top: 8px;
+    font-size: 10.5px;
+  }
+
+  .input-switch {
+    margin-bottom: 8px;
+  }
+
+  .input-switch button {
+    padding: 4px 8px;
+    font-size: 10.5px;
+  }
+
+  .piano {
+    height: 112px;
+  }
+
+  .piano-key.white {
+    padding-bottom: 5px;
+    font-size: 10.5px;
+  }
+
+  .piano-key.black {
+    padding-bottom: 4px;
+    font-size: 9px;
+  }
+
+  .fret-row {
+    grid-template-columns: 16px repeat(6, minmax(0, 1fr));
+    gap: 2px;
+    margin-top: 2px;
+  }
+
+  .fret-cell {
+    min-height: 28px;
+    font-size: 10px;
+    border-radius: 6px;
+  }
+
+  .fret-string-label,
+  .fret-number {
+    font-size: 9px;
   }
 
   .settings-panel {
-    padding: 20px;
+    padding: 18px;
   }
 
   .feedback {
@@ -1693,8 +2146,52 @@ kbd {
 }
 
 @media (max-width: 520px) {
-  .options-grid {
-    grid-template-columns: minmax(0, 1fr);
+  .options-grid,
+  .options-grid.is-many {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .option-button {
+    min-height: 38px;
+    padding: 5px 7px;
+    column-gap: 6px;
+    border-radius: 10px;
+  }
+
+  .option-key {
+    width: 18px;
+    height: 18px;
+    font-size: 8px;
+  }
+
+  .option-label {
+    font-size: 12.5px;
+  }
+
+  .option-short {
+    font-size: 13px;
+  }
+
+  .option-name {
+    font-size: 9px;
+  }
+
+  .piano {
+    height: 96px;
+  }
+
+  .piano-key.white {
+    font-size: 9.5px;
+  }
+
+  .piano-key.black {
+    font-size: 8px;
+  }
+
+  .fret-cell {
+    min-height: 26px;
+    font-size: 9.5px;
   }
 
   .play-row {

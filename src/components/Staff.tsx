@@ -65,12 +65,15 @@ export function Staff({ question }: { question: Question }) {
     host.innerHTML = '';
 
     const renderer = new Renderer(host, Renderer.Backends.SVG);
-    renderer.resize(width, STAFF_HEIGHT);
+    // A shorter staff on narrow screens keeps the exercise visible on a phone.
+    const compact = width < 520;
+    const height = compact ? 200 : STAFF_HEIGHT;
+    renderer.resize(width, height);
     const context = renderer.getContext();
 
     const staveWidth = Math.max(240, width - 28);
     const x = (width - staveWidth) / 2;
-    const y = 82;
+    const y = compact ? 68 : 82;
 
     const stave = new Stave(x, y, staveWidth);
 

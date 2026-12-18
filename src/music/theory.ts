@@ -2,6 +2,8 @@ export type Letter = 'C' | 'D' | 'E' | 'F' | 'G' | 'A' | 'B';
 export type ClefId = 'treble' | 'bass' | 'alto' | 'tenor';
 export type ClefSetting = ClefId | 'mixed';
 export type KeyMode = 'fixed' | 'random';
+export type KeyFlavor = 'major' | 'minor' | 'both';
+export type NoteInputMode = 'buttons' | 'piano' | 'fretboard';
 export type Direction = 'up' | 'down' | 'mixed' | 'together';
 export type AnswerDirection = 'up' | 'down' | 'together';
 export type CategoryId = 'intervals' | 'note-reading' | 'chords' | 'rhythm' | 'key-signatures';
@@ -28,10 +30,13 @@ export interface Settings {
   category: CategoryId;
   keyMode: KeyMode;
   fixedKey: string;
+  keyFlavor: KeyFlavor;
   clef: ClefSetting;
   intervals: IntervalId[];
   direction: Direction;
   staffOnly: boolean;
+  noteAccidentals: boolean;
+  noteInput: NoteInputMode;
   autoPlay: boolean;
   rhythmLevel: RhythmLevel;
   rhythmBpm: number;
@@ -54,6 +59,7 @@ export interface Note {
 export interface KeyDef {
   id: string;
   name: string;
+  mode: 'major' | 'minor';
   vex: string;
   accidentals: number;
   signature: string;
@@ -89,6 +95,7 @@ const NATURAL_PC: Record<Letter, number> = {
   B: 11,
 };
 const MAJOR_STEPS = [0, 2, 4, 5, 7, 9, 11];
+const MINOR_STEPS = [0, 2, 3, 5, 7, 8, 10];
 
 export const CLEF_IDS: ClefId[] = ['treble', 'bass', 'alto', 'tenor'];
 
@@ -192,10 +199,13 @@ export const DEFAULT_SETTINGS: Settings = {
   category: 'intervals',
   keyMode: 'fixed',
   fixedKey: 'C',
+  keyFlavor: 'major',
   clef: 'treble',
   intervals: [...PRESETS.common],
   direction: 'mixed',
   staffOnly: true,
+  noteAccidentals: true,
+  noteInput: 'buttons',
   autoPlay: false,
   rhythmLevel: 1,
   rhythmBpm: 80,
@@ -236,13 +246,20 @@ export function makeNote(letterIndex: number, accidental: number, octave: number
   };
 }
 
-function buildKey(spec: { id: string; tonic: string; vex: string }): KeyDef {
+function buildKey(spec: {
+  id: string;
+  tonic: string;
+  vex: string;
+  mode?: 'major' | 'minor';
+}): KeyDef {
+  const mode = spec.mode ?? 'major';
   const tonicLetter = spec.tonic[0] as Letter;
   const tonicAccidental = spec.tonic[1] === '#' ? 1 : spec.tonic[1] === 'b' ? -1 : 0;
   const tonicIndex = LETTER_INDEX[tonicLetter];
   const tonicPc = (NATURAL_PC[tonicLetter] + tonicAccidental + 12) % 12;
+  const steps = mode === 'minor' ? MINOR_STEPS : MAJOR_STEPS;
 
-  const degrees = MAJOR_STEPS.map((step, degreeIndex) => {
+  const degrees = steps.map((step, degreeIndex) => {
     const letterIndex = (tonicIndex + degreeIndex) % 7;
     const letter = LETTERS[letterIndex];
     const targetPc = (tonicPc + step) % 12;
@@ -271,7 +288,8 @@ function buildKey(spec: { id: string; tonic: string; vex: string }): KeyDef {
 
   return {
     id: spec.id,
-    name: `${tonicLetter}${tonicAccidental === 1 ? '♯' : tonicAccidental === -1 ? '♭' : ''} major`,
+    name: `${tonicLetter}${tonicAccidental === 1 ? '♯' : tonicAccidental === -1 ? '♭' : ''} ${mode}`,
+    mode,
     vex: spec.vex,
     accidentals: altered.length,
     signature,
@@ -297,11 +315,36 @@ const KEY_SPECS = [
   { id: 'Gb', tonic: 'Gb', vex: 'Gb' },
 ];
 
+// Relative minors of the major keys above, in the same circle-of-fifths order.
+// Each minor key uses its relative major's key signature on the staff.
+const MINOR_SPECS = [
+  { id: 'Am', tonic: 'A', vex: 'C' },
+  { id: 'Em', tonic: 'E', vex: 'G' },
+  { id: 'Bm', tonic: 'B', vex: 'D' },
+  { id: 'F#m', tonic: 'F#', vex: 'A' },
+  { id: 'C#m', tonic: 'C#', vex: 'E' },
+  { id: 'G#m', tonic: 'G#', vex: 'B' },
+  { id: 'D#m', tonic: 'D#', vex: 'F#' },
+  { id: 'A#m', tonic: 'A#', vex: 'C#' },
+  { id: 'Dm', tonic: 'D', vex: 'F' },
+  { id: 'Gm', tonic: 'G', vex: 'Bb' },
+  { id: 'Cm', tonic: 'C', vex: 'Eb' },
+  { id: 'Fm', tonic: 'F', vex: 'Ab' },
+  { id: 'Bbm', tonic: 'Bb', vex: 'Db' },
+  { id: 'Ebm', tonic: 'Eb', vex: 'Gb' },
+];
+
 export const KEYS: KeyDef[] = KEY_SPECS.map(buildKey);
-const KEYS_BY_ID = new Map(KEYS.map((key) => [key.id, key]));
+export const MINOR_KEYS: KeyDef[] = MINOR_SPECS.map((spec) => buildKey({ ...spec, mode: 'minor' }));
+export const ALL_KEYS: KeyDef[] = [...KEYS, ...MINOR_KEYS];
+const KEYS_BY_ID = new Map(ALL_KEYS.map((key) => [key.id, key]));
 // Random practice uses the more readable keys. Extreme signatures stay available
 // in the fixed-key list, where the learner chooses them on purpose.
-const RANDOM_KEYS = KEYS.filter((key) => key.accidentals <= 5);
+export function keysForFlavor(flavor: KeyFlavor): KeyDef[] {
+  if (flavor === 'minor') return MINOR_KEYS;
+  if (flavor === 'both') return ALL_KEYS;
+  return KEYS;
+}
 
 export function getKey(id: string): KeyDef {
   return KEYS_BY_ID.get(id) ?? KEYS[0];

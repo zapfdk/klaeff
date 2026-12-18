@@ -11,9 +11,17 @@ import {
 } from 'lucide-react';
 import type { PlayMode } from '../music/audio';
 import { categoryInfo, hasAudio, type Question } from '../music/exercises';
-import { CLEFS } from '../music/theory';
+import { CLEFS, type NoteInputMode } from '../music/theory';
+import { FretboardInput, PianoInput } from './NoteInputs';
 import { RhythmTrainer } from './RhythmTrainer';
 import { Staff } from './Staff';
+
+const NOTE_INPUTS: { id: NoteInputMode; label: string }[] = [
+  { id: 'buttons', label: 'Buttons' },
+  { id: 'piano', label: 'Piano' },
+  { id: 'fretboard', label: 'Fretboard' },
+];
+
 
 export type AnswerStatus = 'idle' | 'correct' | 'wrong';
 
@@ -21,7 +29,9 @@ interface ExerciseCardProps {
   question: Question;
   selected: string | null;
   status: AnswerStatus;
-  typedPrefix?: 'b' | '#' | null;
+  typedPrefix?: string | null;
+  noteInput?: NoteInputMode;
+  onNoteInputChange?: (mode: NoteInputMode) => void;
   soundOn: boolean;
   rhythmBpm: number;
   rhythmClick: boolean;
@@ -60,6 +70,8 @@ export function ExerciseCard({
   selected,
   status,
   typedPrefix = null,
+  noteInput = 'buttons',
+  onNoteInputChange,
   soundOn,
   rhythmBpm,
   rhythmClick,
@@ -186,11 +198,42 @@ export function ExerciseCard({
             {answered
               ? 'Answer locked'
               : typedPrefix
-                ? `Typing ${typedPrefix === 'b' ? '♭' : '♯'}…`
+                ? `Typing ${typedPrefix === 'b' ? '♭' : typedPrefix === '#' ? '♯' : typedPrefix}…`
                 : `${question.options.length} option${question.options.length === 1 ? '' : 's'}`}
           </span>
         </div>
 
+        {question.category === 'note-reading' && onNoteInputChange && (
+          <div className="input-switch" role="group" aria-label="Answer input">
+            {NOTE_INPUTS.map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                className={noteInput === mode.id ? 'is-active' : ''}
+                onClick={() => onNoteInputChange(mode.id)}
+                aria-pressed={noteInput === mode.id}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {question.category === 'note-reading' && noteInput === 'piano' ? (
+          <PianoInput
+            question={question}
+            selected={selected}
+            status={status}
+            onAnswer={onAnswer}
+          />
+        ) : question.category === 'note-reading' && noteInput === 'fretboard' ? (
+          <FretboardInput
+            question={question}
+            selected={selected}
+            status={status}
+            onAnswer={onAnswer}
+          />
+        ) : (
         <div
           className={`options-grid ${question.options.length > 6 ? 'is-many' : ''}`}
           role="group"
@@ -237,19 +280,35 @@ export function ExerciseCard({
             );
           })}
         </div>
+        )}
 
         {question.category === 'note-reading' && (
           <p className="keyboard-hint">
             Type the note name to answer. For accidentals, type the sign first:{' '}
-            <kbd>b</kbd> <kbd>B</kbd> for B♭ and <kbd>#</kbd> <kbd>F</kbd> for F♯.
+            <kbd>b</kbd> <kbd>B</kbd> for B♭ and <kbd>#</kbd> or <kbd>s</kbd> <kbd>F</kbd> for
+            F♯.
           </p>
         )}
 
         {question.category === 'key-signatures' && (
           <p className="keyboard-hint">
-            Type the key name to answer: <kbd>C</kbd> for C major, <kbd>#</kbd>{' '}
-            <kbd>F</kbd> for F♯ major, <kbd>b</kbd> <kbd>B</kbd> for B♭ major. For B
-            major, press <kbd>b</kbd> and wait, or press Enter.
+            Type the key name to answer: a letter such as <kbd>C</kbd>, a sharp as{' '}
+            <kbd>#</kbd> or <kbd>s</kbd> then <kbd>F</kbd>, a flat as <kbd>b</kbd>{' '}
+            <kbd>B</kbd>. For a key on B, press <kbd>b</kbd> and wait, or press Enter.
+          </p>
+        )}
+
+        {question.category === 'intervals' && (
+          <p className="keyboard-hint">
+            Type an interval short name, for example <kbd>m</kbd>
+            <kbd>3</kbd> or <kbd>P</kbd>
+            <kbd>5</kbd>, or press its number.
+          </p>
+        )}
+
+        {question.category === 'chords' && (
+          <p className="keyboard-hint">
+            Press <kbd>1</kbd>–<kbd>4</kbd> to choose an answer.
           </p>
         )}
       </div>
