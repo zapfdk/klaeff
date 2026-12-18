@@ -262,16 +262,23 @@ export type ChordQuality =
   | 'dim7';
 export type ChordKind = 'triad' | 'seventh';
 
-export const CHORD_TYPES: { id: ChordQuality; label: string; kind: ChordKind }[] = [
-  { id: 'major', label: 'Major triad', kind: 'triad' },
-  { id: 'minor', label: 'Minor triad', kind: 'triad' },
-  { id: 'diminished', label: 'Diminished triad', kind: 'triad' },
-  { id: 'augmented', label: 'Augmented triad', kind: 'triad' },
-  { id: 'dom7', label: 'Dominant 7th', kind: 'seventh' },
-  { id: 'maj7', label: 'Major 7th', kind: 'seventh' },
-  { id: 'min7', label: 'Minor 7th', kind: 'seventh' },
-  { id: 'halfdim7', label: 'Half-diminished 7th', kind: 'seventh' },
-  { id: 'dim7', label: 'Diminished 7th', kind: 'seventh' },
+// label is the full name for explanations; symbol is the suffix used in chord
+// symbols on lead sheets (C, Cm, Caug, Cmaj7, Cm7♭5 and so on).
+export const CHORD_TYPES: {
+  id: ChordQuality;
+  label: string;
+  symbol: string;
+  kind: ChordKind;
+}[] = [
+  { id: 'major', label: 'Major triad', symbol: '', kind: 'triad' },
+  { id: 'minor', label: 'Minor triad', symbol: 'm', kind: 'triad' },
+  { id: 'diminished', label: 'Diminished triad', symbol: 'dim', kind: 'triad' },
+  { id: 'augmented', label: 'Augmented triad', symbol: 'aug', kind: 'triad' },
+  { id: 'dom7', label: 'Dominant 7th', symbol: '7', kind: 'seventh' },
+  { id: 'maj7', label: 'Major 7th', symbol: 'maj7', kind: 'seventh' },
+  { id: 'min7', label: 'Minor 7th', symbol: 'm7', kind: 'seventh' },
+  { id: 'halfdim7', label: 'Half-diminished 7th', symbol: 'm7♭5', kind: 'seventh' },
+  { id: 'dim7', label: 'Diminished 7th', symbol: 'dim7', kind: 'seventh' },
 ];
 
 // Diatonic triads in a major key: I ii iii IV V vi vii°
@@ -769,7 +776,8 @@ function generateChordQuestion(
   const romanNumerals = key.mode === 'minor' ? ROMAN_NUMERALS_MINOR : ROMAN_NUMERALS;
   const quality = degreeQualities[degree];
   const root = notes[0];
-  const qualityLabel = CHORD_TYPES.find((type) => type.id === quality)?.label ?? 'Major triad';
+  const qualityType = CHORD_TYPES.find((type) => type.id === quality);
+  const chordSymbol = `${root.name}${qualityType?.symbol ?? ''}`;
   const names = notes.map((note) => note.name).join('–');
   const clefName = CLEFS[clef].name.toLowerCase();
   const kindOptions = CHORD_TYPES.filter((type) => type.kind === kind);
@@ -783,8 +791,11 @@ function generateChordQuestion(
     kind,
     degree,
     correctId: quality,
-    options: shuffle(kindOptions).map((type) => ({ id: type.id, label: type.label })),
-    feedbackText: `${names} is a ${qualityLabel.toLowerCase()} on ${root.name}: chord ${
+    options: shuffle(kindOptions).map((type) => ({
+      id: type.id,
+      label: `${root.name}${type.symbol}`,
+    })),
+    feedbackText: `${names} make the chord ${chordSymbol}: chord ${
       romanNumerals[degree]
     } in ${key.name}.`,
     metaLine: `${key.name} · ${CLEFS[clef].name} clef`,
@@ -1032,7 +1043,7 @@ export function weakSpotLabel(category: CategoryId, id: string): string {
     }
     case 'chords': {
       const chord = CHORD_TYPES.find((type) => type.id === id);
-      return chord ? chord.label : id;
+      return chord ? chord.symbol || 'maj' : id;
     }
     case 'key-signatures': {
       const key = ALL_KEYS.find((item) => item.id === id);

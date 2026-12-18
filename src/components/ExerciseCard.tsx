@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   AudioLines,
@@ -41,6 +41,8 @@ interface ExerciseCardProps {
   showNoteNames?: boolean;
   onNoteNamesChange?: (value: boolean) => void;
   onChordSubmit?: (text: string) => void;
+  refocusChordInput?: boolean;
+  onChordInputFocused?: () => void;
   onLiveRecognized?: (text: string) => void;
   maxLedgerLines?: number;
   fretboardStart?: number;
@@ -92,6 +94,8 @@ export function ExerciseCard({
   showNoteNames = false,
   onNoteNamesChange,
   onChordSubmit,
+  refocusChordInput = false,
+  onChordInputFocused,
   onLiveRecognized,
   maxLedgerLines = 2,
   fretboardStart = 0,
@@ -111,6 +115,17 @@ export function ExerciseCard({
 }: ExerciseCardProps) {
   const meta = categoryInfo(question.category);
   const [chordText, setChordText] = useState('');
+  const chordInputRef = useRef<HTMLInputElement>(null);
+
+  // After a correct typed chord, put the cursor back in the box for the next one.
+  useEffect(() => {
+    if (!refocusChordInput) return;
+    const input = chordInputRef.current;
+    if (input && !input.disabled) {
+      input.focus();
+      onChordInputFocused?.();
+    }
+  }, [refocusChordInput, onChordInputFocused, question.id]);
   const answered = status !== 'idle';
   const isCorrect = status === 'correct';
   const audio = hasAudio(question);
@@ -426,6 +441,7 @@ export function ExerciseCard({
             }}
           >
             <input
+              ref={chordInputRef}
               type="text"
               className="chord-input"
               placeholder="Type chord name, e.g. Dm7 or G7"

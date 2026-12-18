@@ -568,8 +568,9 @@ describe('weak spots', () => {
   it('gives missed answers a readable name', () => {
     expect(weakSpotLabel('intervals', 'm3')).toBe('m3 · Minor 3rd');
     expect(weakSpotLabel('note-reading', 'F♯')).toBe('F♯');
-    expect(weakSpotLabel('chords', 'major')).toBe('Major triad');
-    expect(weakSpotLabel('chords', 'dom7')).toBe('Dominant 7th');
+    expect(weakSpotLabel('chords', 'major')).toBe('maj');
+    expect(weakSpotLabel('chords', 'dom7')).toBe('7');
+    expect(weakSpotLabel('chords', 'halfdim7')).toBe('m7♭5');
     expect(weakSpotLabel('key-signatures', 'Am')).toBe('A minor');
   });
 });
@@ -666,5 +667,32 @@ describe('daily reminder time', () => {
     expect(isReminderDue('09:30', null, later)).toBe(true);
     expect(isReminderDue('09:30', localDateKey(later), later)).toBe(false);
     expect(isReminderDue('09:30', '2026-12-17', later)).toBe(true);
+  });
+});
+
+describe('chord symbols', () => {
+  it('labels chord choices with sheet chord symbols', () => {
+    const base = settings({
+      category: 'chords',
+      chordSet: 'triads',
+      keyMode: 'fixed',
+      fixedKey: 'C',
+      clef: 'treble',
+    });
+    const triad = generateQuestion(base);
+    expect(triad.category).toBe('chords');
+    if (triad.category !== 'chords') return;
+    const root = triad.notes[0].name;
+    expect(triad.options.map((option) => option.label).sort()).toEqual(
+      [`${root}`, `${root}m`, `${root}dim`, `${root}aug`].sort(),
+    );
+    expect(triad.feedbackText).toContain(`${root}`);
+
+    const seventh = generateQuestion({ ...base, chordSet: 'sevenths' });
+    if (seventh.category !== 'chords') return;
+    const seventhRoot = seventh.notes[0].name;
+    expect(seventh.options.map((option) => option.label).sort()).toEqual(
+      [`${seventhRoot}7`, `${seventhRoot}maj7`, `${seventhRoot}m7`, `${seventhRoot}m7♭5`, `${seventhRoot}dim7`].sort(),
+    );
   });
 });

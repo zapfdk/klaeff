@@ -331,6 +331,7 @@ export default function App() {
   const [poolNotice, setPoolNotice] = useState<{ id: number; message: string } | null>(null);
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
   const [lastResult, setLastResult] = useState<LastResult | null>(null);
+  const [refocusChordInput, setRefocusChordInput] = useState(false);
   const [view, setView] = useState<'practice' | 'schedule'>('practice');
   const [schedule, setSchedule] = useState<TrainingSchedule>(() => loadSchedule());
   const [session, setSession] = useState<ActiveSession | null>(null);
@@ -700,6 +701,7 @@ export default function App() {
     if (category !== 'note-reading') stopMicrophone();
     setPoolNotice(null);
     setLastResult(null);
+    setRefocusChordInput(false);
     setView('practice');
     applySettings({ category });
   }
@@ -871,15 +873,20 @@ export default function App() {
       const correctLabel =
         question.options.find((choice) => choice.id === question.correctId)?.label ??
         question.correctId;
+      // Option labels already carry the question root, for example "Caug".
+      const suffix = option.label.startsWith(rootName)
+        ? option.label.slice(rootName.length)
+        : option.label;
       setLastResult({
         correct: false,
-        chosen: `${parsed.root} · ${option.label}`,
-        answer: `${rootName} · ${correctLabel}`,
+        chosen: `${parsed.root}${suffix}`,
+        answer: correctLabel,
       });
       recordResult(false, question.correctId);
       setStatus('wrong');
       return;
     }
+    if (option.id === question.correctId) setRefocusChordInput(true);
     handleAnswer(option.id);
   }
 
@@ -1461,6 +1468,8 @@ export default function App() {
                 noteInput={settings.noteInput}
                 onNoteInputChange={handleNoteInputChange}
                 onChordSubmit={handleChordSymbolSubmit}
+                refocusChordInput={refocusChordInput}
+                onChordInputFocused={() => setRefocusChordInput(false)}
                 onLiveRecognized={handleLiveRecognized}
                 octaveRequired={settings.noteOctave}
                 onOctaveChange={handleNoteOctaveChange}
