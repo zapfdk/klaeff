@@ -3311,6 +3311,33 @@ kbd {
 
 /* Voicing guide */
 
+.voicing-guide-embedded {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.voicing-guide-head h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+}
+
+.voicing-guide-intro {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.voicing-guide-embedded .voicing-guide-page {
+  max-width: none;
+}
+
 .voicing-guide-page {
   display: flex;
   flex-direction: column;

@@ -372,7 +372,7 @@ export default function App() {
   const [lastResult, setLastResult] = useState<LastResult | null>(null);
   const [voicingFeedback, setVoicingFeedback] = useState<string[] | null>(null);
   const [refocusChordInput, setRefocusChordInput] = useState(false);
-  const [view, setView] = useState<'practice' | 'schedule' | 'settings' | 'guide'>('practice');
+  const [view, setView] = useState<'practice' | 'schedule' | 'settings'>('practice');
   const [schedule, setSchedule] = useState<TrainingSchedule>(() => loadSchedule());
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
@@ -764,15 +764,6 @@ export default function App() {
     }
     stopMicrophone();
     setView('settings');
-  }
-
-  function handleGuideClick() {
-    if (session && !session.finished) {
-      showToast('End the session before opening the voicing guide.');
-      return;
-    }
-    stopMicrophone();
-    setView('guide');
   }
 
   function handleScheduleChange(next: TrainingSchedule) {
@@ -1551,11 +1542,9 @@ export default function App() {
         activeCategory={settings.category}
         scheduleActive={view === 'schedule'}
         settingsActive={view === 'settings'}
-        guideActive={view === 'guide'}
         onCategoryChange={handleCategoryChange}
         onScheduleClick={handleScheduleClick}
         onSettingsClick={handleSettingsClick}
-        onGuideClick={handleGuideClick}
       />
 
       <div className="main">
@@ -1564,13 +1553,7 @@ export default function App() {
             <span className="topbar-kicker">Sight reading</span>
             <ChevronRight size={14} aria-hidden="true" />
             <span className="topbar-current">
-              {view === 'schedule'
-                ? 'Schedule'
-                : view === 'settings'
-                  ? 'Global settings'
-                  : view === 'guide'
-                    ? 'Voicing guide'
-                    : meta.label}
+              {view === 'schedule' ? 'Schedule' : view === 'settings' ? 'Global settings' : meta.label}
             </span>
           </div>
 
@@ -1645,21 +1628,7 @@ export default function App() {
         </header>
 
         <main className="content">
-          {view === 'guide' ? (
-            <>
-              <div className="content-intro">
-                <div>
-                  <h1>Guitar voicing guide</h1>
-                  <p className="intro-text">
-                    See how shell, drop 2, drop 3, close voicings and close triads sit on the
-                    fretboard. Every dot marks a chord tone: R root, 3 third, 5 fifth and 7
-                    seventh.
-                  </p>
-                </div>
-              </div>
-              <VoicingGuidePage germanNoteNames={settings.germanNoteNames} />
-            </>
-          ) : view === 'settings' ? (
+          {view === 'settings' ? (
             <>
               <div className="content-intro">
                 <div>
@@ -1810,6 +1779,21 @@ export default function App() {
                 onSkip={handleSkip}
                 onPlay={handlePlay}
               />
+
+              {settings.category === 'guitar-voicings' && (
+                <section className="voicing-guide-embedded" aria-labelledby="voicing-guide-title">
+                  <div className="voicing-guide-head">
+                    <p className="eyebrow">Voicing reference</p>
+                    <h2 id="voicing-guide-title">Voicing guide</h2>
+                    <p className="voicing-guide-intro">
+                      See how shell, drop 2, drop 3, close voicings and close triads sit on
+                      the fretboard. Every dot marks a chord tone: R root, 3 third, 5 fifth
+                      and 7 seventh.
+                    </p>
+                  </div>
+                  <VoicingGuidePage germanNoteNames={settings.germanNoteNames} />
+                </section>
+              )}
 
               {lastResult && (
                 <section

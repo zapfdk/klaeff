@@ -658,8 +658,9 @@ export function SettingsPanel({
             </>
           ) : (
             <p className="setting-help">
-              {GUITAR_STYLES.find((item) => item.id === settings.guitarStyle)?.chordTypes} Open
-              the Voicing guide to see fretboard examples with marked chord tones.
+              {GUITAR_STYLES.find((item) => item.id === settings.guitarStyle)?.chordTypes} See
+              the Voicing guide below the exercise for fretboard examples with marked chord
+              tones.
             </p>
           )}
         </section>

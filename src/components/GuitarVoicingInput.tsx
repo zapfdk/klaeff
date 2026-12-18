@@ -154,8 +154,8 @@ export function GuitarVoicingInput({
               </li>
               <li>Standard tuning E A D G B e, frets 0 to 12.</li>
               <li>
-                See the Voicing guide in the sidebar for fretboard examples with marked chord
-                tones.
+                See the Voicing guide below the exercise for fretboard examples with marked
+                chord tones.
               </li>
             </ul>
           </div>

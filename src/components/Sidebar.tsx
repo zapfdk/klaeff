@@ -1,6 +1,5 @@
 import {
   AudioLines,
-  BookOpen,
   CalendarClock,
   Eye,
   Guitar,
@@ -18,11 +17,9 @@ interface SidebarProps {
   activeCategory: CategoryId;
   scheduleActive: boolean;
   settingsActive: boolean;
-  guideActive: boolean;
   onCategoryChange: (category: CategoryId) => void;
   onScheduleClick: () => void;
   onSettingsClick: () => void;
-  onGuideClick: () => void;
 }
 
 const CATEGORY_ICONS: Record<CategoryId, LucideIcon> = {
@@ -38,11 +35,9 @@ export function Sidebar({
   activeCategory,
   scheduleActive,
   settingsActive,
-  guideActive,
   onCategoryChange,
   onScheduleClick,
   onSettingsClick,
-  onGuideClick,
 }: SidebarProps) {
   const tip = categoryInfo(activeCategory).tip;
 
@@ -74,8 +69,7 @@ export function Sidebar({
         <p className="nav-label">Training</p>
         {CATEGORIES.map((category) => {
           const Icon = CATEGORY_ICONS[category.id];
-          const active =
-            !scheduleActive && !settingsActive && !guideActive && category.id === activeCategory;
+          const active = !scheduleActive && !settingsActive && category.id === activeCategory;
           return (
             <button
               key={category.id}
@@ -110,19 +104,6 @@ export function Sidebar({
         >
           <SlidersHorizontal size={18} aria-hidden="true" />
           <span>Global settings</span>
-        </button>
-      </nav>
-
-      <nav className="nav" aria-label="Help">
-        <p className="nav-label">Help</p>
-        <button
-          type="button"
-          className={`nav-item ${guideActive ? 'is-active' : ''}`}
-          aria-current={guideActive ? 'page' : undefined}
-          onClick={onGuideClick}
-        >
-          <BookOpen size={18} aria-hidden="true" />
-          <span>Voicing guide</span>
         </button>
       </nav>
 
