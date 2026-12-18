@@ -4,6 +4,10 @@ export type ClefSetting = ClefId | 'mixed';
 export type KeyMode = 'fixed' | 'random';
 export type Direction = 'up' | 'down' | 'mixed' | 'together';
 export type AnswerDirection = 'up' | 'down' | 'together';
+export type CategoryId = 'intervals' | 'note-reading' | 'chords' | 'rhythm' | 'key-signatures';
+export type RhythmLevel = 1 | 2 | 3 | 4;
+// 'auto' uses the meters of the chosen level. A number fixes the time signature.
+export type RhythmMeter = 'auto' | 2 | 3 | 4;
 export type IntervalId =
   | 'P1'
   | 'm2'
@@ -21,6 +25,7 @@ export type IntervalId =
 export type IntervalPresetId = 'starter' | 'common' | 'all';
 
 export interface Settings {
+  category: CategoryId;
   keyMode: KeyMode;
   fixedKey: string;
   clef: ClefSetting;
@@ -28,6 +33,11 @@ export interface Settings {
   direction: Direction;
   staffOnly: boolean;
   autoPlay: boolean;
+  rhythmLevel: RhythmLevel;
+  rhythmBpm: number;
+  rhythmMeter: RhythmMeter;
+  rhythmClick: boolean;
+  rhythmSwing: boolean;
 }
 
 export interface Note {
@@ -57,18 +67,6 @@ export interface IntervalDef {
   name: string;
   semitones: number;
   steps: number;
-}
-
-export interface Question {
-  id: number;
-  key: KeyDef;
-  clef: ClefId;
-  interval: IntervalDef;
-  direction: AnswerDirection;
-  lower: Note;
-  upper: Note;
-  notes: [Note, Note];
-  options: IntervalId[];
 }
 
 export const LETTERS: Letter[] = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
@@ -191,6 +189,7 @@ export const PRESET_LABELS: Record<IntervalPresetId, string> = {
 export const MIN_INTERVALS = 3;
 
 export const DEFAULT_SETTINGS: Settings = {
+  category: 'intervals',
   keyMode: 'fixed',
   fixedKey: 'C',
   clef: 'treble',
@@ -198,6 +197,11 @@ export const DEFAULT_SETTINGS: Settings = {
   direction: 'mixed',
   staffOnly: true,
   autoPlay: false,
+  rhythmLevel: 1,
+  rhythmBpm: 80,
+  rhythmMeter: 'auto',
+  rhythmClick: true,
+  rhythmSwing: false,
 };
 
 export function accidentalSymbol(accidental: number): string {
@@ -345,142 +349,6 @@ export function notesInKey(key: KeyDef, lowMidi: number, highMidi: number): Note
     }
   }
   return notes.sort((a, b) => a.midi - b.midi);
-}
-
-function getRange(clef: ClefId, staffOnly: boolean): { low: number; high: number } {
-  const config = CLEFS[clef];
-  return staffOnly
-    ? { low: config.bottomMidi, high: config.topMidi }
-    : { low: config.ledgerLowMidi, high: config.ledgerHighMidi };
-}
-
-function getLowerNoteCandidates(
-  key: KeyDef,
-  interval: IntervalDef,
-  range: { low: number; high: number },
-): Note[] {
-  return notesInKey(key, range.low, range.high).filter((lower) => {
-    const upper = transposeByInterval(lower, interval);
-    return upper !== null && upper.midi >= range.low && upper.midi <= range.high;
-  });
-}
-
-function shuffle<T>(items: T[]): T[] {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-function pick<T>(items: T[]): T {
-  return items[Math.floor(Math.random() * items.length)];
-}
-
-function pickLowerNote(key: KeyDef, clef: ClefId, interval: IntervalDef, staffOnly: boolean): Note {
-  let candidates = getLowerNoteCandidates(key, interval, getRange(clef, staffOnly));
-  if (candidates.length === 0) {
-    candidates = getLowerNoteCandidates(key, interval, getRange(clef, false));
-  }
-  if (candidates.length === 0) {
-    // This should not happen for the supported keys and clefs, but keeps the app usable.
-    return makeNote(LETTER_INDEX[key.degrees[0].letter], key.degrees[0].accidental, 4);
-  }
-  return pick(candidates);
-}
-
-export function buildOptions(correct: IntervalId, pool: IntervalId[]): IntervalId[] {
-  const inPool = shuffle(pool.filter((id) => id !== correct));
-  const outsidePool = shuffle(INTERVAL_ORDER.filter((id) => id !== correct && !pool.includes(id)));
-  const distractors = [...inPool, ...outsidePool].slice(0, 3);
-  return shuffle([correct, ...distractors]);
-}
-
-export function generateQuestion(settings: Settings, previous?: Question | null): Question {
-  const pool = settings.intervals.length > 0 ? normalizeIntervals(settings.intervals) : [...PRESETS.common];
-
-  let key = settings.keyMode === 'fixed' ? getKey(settings.fixedKey) : pick(RANDOM_KEYS);
-  if (settings.keyMode === 'random' && previous && RANDOM_KEYS.length > 1) {
-    let tries = 0;
-    while (key.id === previous.key.id && tries < 10) {
-      key = pick(RANDOM_KEYS);
-      tries += 1;
-    }
-  }
-
-  let clef: ClefId = settings.clef === 'mixed' ? pick(CLEF_IDS) : settings.clef;
-  if (settings.clef === 'mixed' && previous && CLEF_IDS.length > 1) {
-    let tries = 0;
-    while (clef === previous.clef && tries < 10) {
-      clef = pick(CLEF_IDS);
-      tries += 1;
-    }
-  }
-
-  // With "Staff only" on, prefer intervals that fit inside the five lines for this
-  // key and clef. Some extreme keys cannot fit every interval without ledger lines.
-  const staffSafePool = settings.staffOnly
-    ? pool.filter(
-        (id) => getLowerNoteCandidates(key, INTERVALS[id], getRange(clef, true)).length > 0,
-      )
-    : pool;
-  const usablePool = staffSafePool.length > 0 ? staffSafePool : pool;
-
-  let intervalId = pick(usablePool);
-  if (usablePool.length > 1 && previous) {
-    let tries = 0;
-    while (intervalId === previous.interval.id && tries < 20) {
-      intervalId = pick(usablePool);
-      tries += 1;
-    }
-  }
-
-  const interval = INTERVALS[intervalId];
-  const direction: AnswerDirection =
-    settings.direction === 'mixed' ? pick(['up', 'down'] as const) : settings.direction;
-
-  let lower = pickLowerNote(key, clef, interval, settings.staffOnly);
-  if (previous && key.id === previous.key.id && clef === previous.clef) {
-    let candidates = getLowerNoteCandidates(key, interval, getRange(clef, settings.staffOnly));
-    if (candidates.length === 0) candidates = getLowerNoteCandidates(key, interval, getRange(clef, false));
-    if (candidates.length > 1) {
-      const fresh = candidates.filter((note) => note.display !== previous.lower.display);
-      if (fresh.length > 0) lower = pick(fresh);
-    }
-  }
-
-  const upper = transposeByInterval(lower, interval);
-  if (!upper) {
-    // Defensive fallback: use a unison if a spelling cannot be represented.
-    return generateQuestion({ ...settings, intervals: ['P1'] }, previous);
-  }
-
-  const notes: [Note, Note] = direction === 'down' ? [upper, lower] : [lower, upper];
-
-  return {
-    id: (previous?.id ?? 0) + 1,
-    key,
-    clef,
-    interval,
-    direction,
-    lower,
-    upper,
-    notes,
-    options: buildOptions(intervalId, usablePool),
-  };
-}
-
-export function describeMovement(question: Question): string {
-  if (question.interval.id === 'P1') {
-    return `${question.lower.display} to ${question.upper.display}`;
-  }
-  if (question.direction === 'together') {
-    return `${question.lower.display} and ${question.upper.display} sounded together`;
-  }
-  return question.direction === 'up'
-    ? `${question.lower.display} up to ${question.upper.display}`
-    : `${question.upper.display} down to ${question.lower.display}`;
 }
 
 export function semitonesLabel(semitones: number): string {

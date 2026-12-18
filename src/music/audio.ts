@@ -1,8 +1,38 @@
-import type { Question } from './theory';
+import { rhythmTiming, type Question } from './exercises';
 
 export type PlayMode = 'melodic' | 'harmonic';
 
+// Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0).
+// One recording every minor third from A1 to C7. Nearby notes are pitch-shifted.
+const PIANO_SAMPLES: { name: string; midi: number }[] = [
+  { name: 'A1', midi: 33 },
+  { name: 'C2', midi: 36 },
+  { name: 'Ds2', midi: 39 },
+  { name: 'Fs2', midi: 42 },
+  { name: 'A2', midi: 45 },
+  { name: 'C3', midi: 48 },
+  { name: 'Ds3', midi: 51 },
+  { name: 'Fs3', midi: 54 },
+  { name: 'A3', midi: 57 },
+  { name: 'C4', midi: 60 },
+  { name: 'Ds4', midi: 63 },
+  { name: 'Fs4', midi: 66 },
+  { name: 'A4', midi: 69 },
+  { name: 'C5', midi: 72 },
+  { name: 'Ds5', midi: 75 },
+  { name: 'Fs5', midi: 78 },
+  { name: 'A5', midi: 81 },
+  { name: 'C6', midi: 84 },
+  { name: 'Ds6', midi: 87 },
+  { name: 'Fs6', midi: 90 },
+  { name: 'A6', midi: 93 },
+  { name: 'C7', midi: 96 },
+];
+
 let audioContext: AudioContext | null = null;
+let masterGain: GainNode | null = null;
+const pianoBuffers = new Map<number, AudioBuffer>();
+let pianoLoad: Promise<void> | null = null;
 
 function getAudioContext(): AudioContext {
   if (!audioContext) {
@@ -15,10 +45,103 @@ function getAudioContext(): AudioContext {
   return audioContext;
 }
 
+function getMasterGain(context: AudioContext): GainNode {
+  if (!masterGain) {
+    masterGain = context.createGain();
+    masterGain.gain.value = 0.85;
+    masterGain.connect(context.destination);
+  }
+  return masterGain;
+}
+
 function midiToFrequency(midi: number): number {
   return 440 * 2 ** ((midi - 69) / 12);
 }
 
+function sampleUrl(name: string): string {
+  return `${import.meta.env.BASE_URL}piano/${name}.mp3`;
+}
+
+function loadPiano(context: AudioContext): Promise<void> {
+  if (!pianoLoad) {
+    pianoLoad = Promise.all(
+      PIANO_SAMPLES.map(async (sample) => {
+        try {
+          const response = await fetch(sampleUrl(sample.name));
+          if (!response.ok) return;
+          const data = await response.arrayBuffer();
+          const buffer = await context.decodeAudioData(data);
+          pianoBuffers.set(sample.midi, buffer);
+        } catch {
+          // Skip a sample that cannot load. The synth fallback covers a full failure.
+        }
+      }),
+    )
+      .then(() => {
+        if (pianoBuffers.size === 0) throw new Error('Piano samples are not available.');
+      })
+      .catch((error: unknown) => {
+        pianoLoad = null;
+        throw error;
+      });
+  }
+  return pianoLoad;
+}
+
+// Start loading the piano in the background after the first user action.
+export function preloadPiano(): void {
+  try {
+    const context = getAudioContext();
+    void loadPiano(context).catch(() => {
+      // The synth fallback takes over if the samples cannot load.
+    });
+  } catch {
+    // Audio is an optional aid.
+  }
+}
+
+function findPianoSample(midi: number): { midi: number; buffer: AudioBuffer } | null {
+  let best: { midi: number; buffer: AudioBuffer } | null = null;
+  let bestDistance = Infinity;
+  for (const sample of PIANO_SAMPLES) {
+    const buffer = pianoBuffers.get(sample.midi);
+    if (!buffer) continue;
+    const distance = Math.abs(sample.midi - midi);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = { midi: sample.midi, buffer };
+    }
+  }
+  return best;
+}
+
+function playPianoNote(
+  context: AudioContext,
+  midi: number,
+  startTime: number,
+  duration: number,
+  level: number,
+): void {
+  const sample = findPianoSample(midi);
+  if (!sample) throw new Error('No piano sample is loaded.');
+
+  const source = context.createBufferSource();
+  source.buffer = sample.buffer;
+  source.playbackRate.value = 2 ** ((midi - sample.midi) / 12);
+
+  const envelope = context.createGain();
+  const release = Math.min(0.4, Math.max(0.18, duration * 0.3));
+  const end = startTime + Math.max(duration, release + 0.05);
+  envelope.gain.setValueAtTime(level, startTime);
+  envelope.gain.setValueAtTime(level, end - release);
+  envelope.gain.linearRampToValueAtTime(0.0001, end);
+
+  source.connect(envelope).connect(getMasterGain(context));
+  source.start(startTime);
+  source.stop(end + 0.06);
+}
+
+// Older synth tone, used only if the piano samples fail to load.
 function scheduleTone(
   context: AudioContext,
   midi: number,
@@ -62,29 +185,203 @@ function scheduleTone(
   overtone.stop(startTime + duration + 0.04);
 }
 
-export function playInterval(question: Question, mode: PlayMode): void {
+function scheduleClick(
+  context: AudioContext,
+  startTime: number,
+  level: number,
+  frequency: number,
+): OscillatorNode {
+  const oscillator = context.createOscillator();
+  const envelope = context.createGain();
+
+  oscillator.type = 'sine';
+  oscillator.frequency.value = frequency;
+  envelope.gain.setValueAtTime(0.0001, startTime);
+  envelope.gain.exponentialRampToValueAtTime(level, startTime + 0.004);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.07);
+
+  oscillator.connect(envelope).connect(context.destination);
+  oscillator.start(startTime);
+  oscillator.stop(startTime + 0.09);
+  return oscillator;
+}
+
+function scheduleMetronomeClick(
+  context: AudioContext,
+  startTime: number,
+  accent: boolean,
+): OscillatorNode {
+  return accent
+    ? scheduleClick(context, startTime, 0.18, 1500)
+    : scheduleClick(context, startTime, 0.1, 1000);
+}
+
+type NotePlayer = (
+  context: AudioContext,
+  midi: number,
+  startTime: number,
+  duration: number,
+  level: number,
+) => void;
+
+function scheduleQuestion(
+  context: AudioContext,
+  playNote: NotePlayer,
+  question: Question,
+  mode: PlayMode,
+  bpm: number,
+  start: number,
+  swing: boolean,
+): void {
+  switch (question.category) {
+    case 'intervals': {
+      const [first, second] = question.notes;
+      if (mode === 'harmonic') {
+        if (question.upper.midi === question.lower.midi) {
+          playNote(context, question.lower.midi, start, 1.6, 0.75);
+        } else {
+          playNote(context, question.lower.midi, start, 1.6, 0.55);
+          playNote(context, question.upper.midi, start, 1.6, 0.55);
+        }
+      } else {
+        playNote(context, first.midi, start, 0.62, 0.75);
+        playNote(context, second.midi, start + 0.54, 0.8, 0.75);
+      }
+      return;
+    }
+    case 'note-reading':
+      playNote(context, question.note.midi, start, 1.3, 0.75);
+      return;
+    case 'chords':
+      question.notes.forEach((note) => playNote(context, note.midi, start, 1.7, 0.45));
+      return;
+    case 'rhythm': {
+      // One bar of metronome count-in, then the rhythm with clicks on each beat.
+      const beatSec = 60 / bpm;
+      const countIn = question.beatsPerBar;
+      const totalBeats = countIn + question.beatsPerBar;
+
+      for (let beat = 0; beat < totalBeats; beat += 1) {
+        const accent = beat === 0 || beat === countIn;
+        scheduleMetronomeClick(context, start + beat * beatSec, accent);
+      }
+
+      const timing = rhythmTiming(question, swing);
+      timing.forEach((note) => {
+        playNote(
+          context,
+          69,
+          start + (countIn + note.onset) * beatSec,
+          Math.max(0.18, note.beats * beatSec * 0.92),
+          0.7,
+        );
+      });
+      return;
+    }
+  }
+}
+
+function playQuestionWithFallback(
+  context: AudioContext,
+  question: Question,
+  mode: PlayMode,
+  bpm: number,
+  swing: boolean,
+): void {
+  try {
+    scheduleQuestion(context, scheduleTone, question, mode, bpm, context.currentTime + 0.035, swing);
+  } catch {
+    // Audio is an optional aid. The exercise still works if the browser blocks it.
+  }
+}
+
+export function playQuestion(question: Question, mode: PlayMode, bpm = 80, swing = false): void {
+  if (question.category === 'key-signatures') return;
+
+  let context: AudioContext;
+  try {
+    context = getAudioContext();
+    if (context.state === 'suspended') {
+      void context.resume();
+    }
+  } catch {
+    return;
+  }
+
+  void loadPiano(context)
+    .then(() => {
+      try {
+        if (context.state === 'suspended') {
+          void context.resume();
+        }
+        scheduleQuestion(
+          context,
+          playPianoNote,
+          question,
+          mode,
+          bpm,
+          context.currentTime + 0.05,
+          swing,
+        );
+      } catch {
+        playQuestionWithFallback(context, question, mode, bpm, swing);
+      }
+    })
+    .catch(() => {
+      playQuestionWithFallback(context, question, mode, bpm, swing);
+    });
+}
+
+export interface RhythmSessionOptions {
+  bpm: number;
+  countInBeats: number;
+  playBeats: number;
+  clickDuringPlay: boolean;
+  onRecordingStart: () => void;
+  onFinished: () => void;
+}
+
+export interface RhythmSession {
+  stop: () => void;
+}
+
+// Metronome count-in followed by one bar of clicks while the learner taps.
+export function startRhythmSession(options: RhythmSessionOptions): RhythmSession {
+  const { bpm, countInBeats, playBeats, clickDuringPlay, onRecordingStart, onFinished } = options;
+  const beatSec = 60 / bpm;
+  const beatMs = beatSec * 1000;
+  const leadMs = 60;
+  const timers: number[] = [];
+  const oscillators: OscillatorNode[] = [];
+
   try {
     const context = getAudioContext();
     if (context.state === 'suspended') {
       void context.resume();
     }
-
-    const start = context.currentTime + 0.035;
-    const [first, second] = question.notes;
-
-    if (mode === 'harmonic') {
-      scheduleTone(context, question.lower.midi, start, 1.35, 0.12);
-      if (question.upper.midi !== question.lower.midi) {
-        scheduleTone(context, question.upper.midi, start, 1.35, 0.12);
-      }
-      return;
+    const base = context.currentTime + leadMs / 1000;
+    const clickBeats = clickDuringPlay ? countInBeats + playBeats : countInBeats;
+    for (let beat = 0; beat < clickBeats; beat += 1) {
+      const accent = beat === 0 || (clickDuringPlay && beat === countInBeats);
+      oscillators.push(scheduleMetronomeClick(context, base + beat * beatSec, accent));
     }
-
-    const noteLength = 0.62;
-    const gap = 0.54;
-    scheduleTone(context, first.midi, start, noteLength, 0.17);
-    scheduleTone(context, second.midi, start + gap, noteLength, 0.17);
   } catch {
-    // Audio is an optional aid. The exercise still works if the browser blocks it.
+    // Silent fallback: the trainer still counts and accepts taps.
   }
+
+  timers.push(window.setTimeout(onRecordingStart, leadMs + countInBeats * beatMs));
+  timers.push(window.setTimeout(onFinished, leadMs + (countInBeats + playBeats) * beatMs));
+
+  return {
+    stop() {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      oscillators.forEach((oscillator) => {
+        try {
+          oscillator.stop();
+        } catch {
+          // Oscillator already stopped.
+        }
+      });
+    },
+  };
 }

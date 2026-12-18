@@ -7,19 +7,25 @@ import {
   Timer,
   type LucideIcon,
 } from 'lucide-react';
+import { CATEGORIES, categoryInfo } from '../music/exercises';
+import type { CategoryId } from '../music/theory';
 
 interface SidebarProps {
-  onSoonClick: (label: string) => void;
+  activeCategory: CategoryId;
+  onCategoryChange: (category: CategoryId) => void;
 }
 
-const UPCOMING: { label: string; icon: LucideIcon }[] = [
-  { label: 'Note reading', icon: Eye },
-  { label: 'Chords', icon: Layers },
-  { label: 'Rhythm', icon: Timer },
-  { label: 'Key signatures', icon: KeyRound },
-];
+const CATEGORY_ICONS: Record<CategoryId, LucideIcon> = {
+  intervals: AudioLines,
+  'note-reading': Eye,
+  chords: Layers,
+  rhythm: Timer,
+  'key-signatures': KeyRound,
+};
 
-export function Sidebar({ onSoonClick }: SidebarProps) {
+export function Sidebar({ activeCategory, onCategoryChange }: SidebarProps) {
+  const tip = categoryInfo(activeCategory).tip;
+
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -46,22 +52,22 @@ export function Sidebar({ onSoonClick }: SidebarProps) {
 
       <nav className="nav" aria-label="Training categories">
         <p className="nav-label">Training</p>
-        <button type="button" className="nav-item is-active" aria-current="page">
-          <AudioLines size={18} aria-hidden="true" />
-          <span>Intervals</span>
-        </button>
-        {UPCOMING.map(({ label, icon: Icon }) => (
-          <button
-            key={label}
-            type="button"
-            className="nav-item"
-            onClick={() => onSoonClick(label)}
-          >
-            <Icon size={18} aria-hidden="true" />
-            <span>{label}</span>
-            <span className="soon-badge">Soon</span>
-          </button>
-        ))}
+        {CATEGORIES.map((category) => {
+          const Icon = CATEGORY_ICONS[category.id];
+          const active = category.id === activeCategory;
+          return (
+            <button
+              key={category.id}
+              type="button"
+              className={`nav-item ${active ? 'is-active' : ''}`}
+              aria-current={active ? 'page' : undefined}
+              onClick={() => onCategoryChange(category.id)}
+            >
+              <Icon size={18} aria-hidden="true" />
+              <span>{category.label}</span>
+            </button>
+          );
+        })}
       </nav>
 
       <div className="sidebar-spacer" />
@@ -71,12 +77,12 @@ export function Sidebar({ onSoonClick }: SidebarProps) {
           <Lightbulb size={16} />
         </div>
         <p className="tip-label">Practice tip</p>
-        <p className="tip-text">
-          Find the lower note first. Then count the steps up to the upper note.
-        </p>
+        <p className="tip-text">{tip}</p>
       </div>
 
-      <p className="sidebar-foot">No account. No server. Just practice.</p>
+      <p className="sidebar-credit">
+        Piano sound: Salamander Grand Piano by Alexander Holm, CC BY 3.0
+      </p>
     </aside>
   );
 }

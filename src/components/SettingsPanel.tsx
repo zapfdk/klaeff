@@ -23,8 +23,11 @@ import {
   type IntervalId,
   type IntervalPresetId,
   type KeyMode,
+  type RhythmLevel,
+  type RhythmMeter,
   type Settings,
 } from '../music/theory';
+import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS } from '../music/exercises';
 
 interface SettingsPanelProps {
   settings: Settings;
@@ -37,6 +40,11 @@ interface SettingsPanelProps {
   onDirectionChange: (direction: Direction) => void;
   onStaffOnlyChange: (value: boolean) => void;
   onAutoPlayChange: (value: boolean) => void;
+  onRhythmLevelChange: (level: RhythmLevel) => void;
+  onRhythmBpmChange: (bpm: number) => void;
+  onRhythmMeterChange: (meter: RhythmMeter) => void;
+  onRhythmClickChange: (value: boolean) => void;
+  onRhythmSwingChange: (value: boolean) => void;
 }
 
 const CLEF_OPTIONS: { id: ClefSetting; label: string; symbol: string }[] = [
@@ -67,10 +75,27 @@ export function SettingsPanel({
   onDirectionChange,
   onStaffOnlyChange,
   onAutoPlayChange,
+  onRhythmLevelChange,
+  onRhythmBpmChange,
+  onRhythmMeterChange,
+  onRhythmClickChange,
+  onRhythmSwingChange,
 }: SettingsPanelProps) {
   const currentKey = KEYS.find((key) => key.id === settings.fixedKey) ?? KEYS[0];
   const activePreset = getPresetFor(settings.intervals);
   const selectedIds = normalizeIntervals(settings.intervals);
+
+  const category = settings.category;
+  const usesKeyAndClef =
+    category === 'intervals' || category === 'note-reading' || category === 'chords';
+  const usesAudio = category !== 'key-signatures';
+  const rhythmLevel =
+    RHYTHM_LEVELS.find((level) => level.id === settings.rhythmLevel) ?? RHYTHM_LEVELS[0];
+  const tempo = RHYTHM_TEMPOS.find((item) => item.bpm === settings.rhythmBpm) ?? RHYTHM_TEMPOS[1];
+  const meterLabel =
+    settings.rhythmMeter === 'auto'
+      ? `Auto (${rhythmLevel.meters.map((beats) => `${beats}/4`).join(', ')})`
+      : `${settings.rhythmMeter}/4 time`;
 
   return (
     <aside className="settings-panel" aria-label="Practice setup">
@@ -83,227 +108,364 @@ export function SettingsPanel({
           <SlidersHorizontal size={19} />
         </span>
       </div>
-      <p className="settings-note">Key, clef, and interval changes start a new interval.</p>
+      <p className="settings-note">Setup changes start a new question.</p>
 
-      <section className="setting-group">
-        <div className="setting-label-row">
-          <span className="setting-label">Key</span>
-          <span>{settings.keyMode === 'fixed' ? 'Same key each time' : 'New key each time'}</span>
-        </div>
-
-        <div className="segmented two" role="group" aria-label="Key mode">
-          <button
-            type="button"
-            className={settings.keyMode === 'fixed' ? 'is-active' : ''}
-            onClick={() => onKeyModeChange('fixed')}
-            aria-pressed={settings.keyMode === 'fixed'}
-          >
-            Fixed key
-          </button>
-          <button
-            type="button"
-            className={settings.keyMode === 'random' ? 'is-active' : ''}
-            onClick={() => onKeyModeChange('random')}
-            aria-pressed={settings.keyMode === 'random'}
-          >
-            Random key
-          </button>
-        </div>
-
-        {settings.keyMode === 'fixed' ? (
-          <>
-            <div className="select-wrap">
-              <select
-                value={settings.fixedKey}
-                onChange={(event) => onFixedKeyChange(event.target.value)}
-                aria-label="Fixed key"
-              >
-                {KEYS.map((key) => (
-                  <option key={key.id} value={key.id}>
-                    {key.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={16} aria-hidden="true" />
-            </div>
-            <p className="setting-help">{currentKey.signature}</p>
-          </>
-        ) : (
-          <div className="random-key-note">
-            <Shuffle size={15} aria-hidden="true" />
-            A new major key for every question.
-          </div>
-        )}
-      </section>
-
-      <section className="setting-group">
-        <div className="setting-label-row">
-          <span className="setting-label">Clef</span>
-          <span>{settings.clef === 'mixed' ? 'All four clefs' : `${CLEFS[settings.clef].name} clef`}</span>
-        </div>
-
-        <div className="clef-grid" role="group" aria-label="Clef">
-          {CLEF_OPTIONS.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              className={`clef-button ${settings.clef === option.id ? 'is-active' : ''}`}
-              onClick={() => onClefChange(option.id)}
-              aria-pressed={settings.clef === option.id}
-              title={option.id === 'mixed' ? 'Mix treble, bass, alto, and tenor' : `${option.label} clef`}
-            >
-              <span className="clef-symbol" aria-hidden="true">
-                {option.id === 'mixed' ? <Shuffle size={17} /> : option.symbol}
-              </span>
-              <span>{option.label}</span>
-            </button>
-          ))}
-        </div>
-
-        <p className="setting-help">
-          {settings.clef === 'mixed'
-            ? 'Treble, bass, alto, and tenor clefs take turns.'
-            : `The ${CLEFS[settings.clef].name.toLowerCase()} clef stays on the staff.`}
-        </p>
-      </section>
-
-      <section className="setting-group">
-        <div className="setting-label-row">
-          <span className="setting-label">Intervals</span>
-          <span>
-            {settings.intervals.length} selected
-            {activePreset ? ` · ${PRESET_LABELS[activePreset]}` : ' · Custom'}
-          </span>
-        </div>
-
-        <div className="segmented three" role="group" aria-label="Interval preset">
-          {PRESET_ORDER.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              className={activePreset === preset ? 'is-active' : ''}
-              onClick={() => onPresetChange(preset)}
-              aria-pressed={activePreset === preset}
-            >
-              {PRESET_LABELS[preset]}
-            </button>
-          ))}
-        </div>
-
-        <div className="interval-grid" role="group" aria-label="Intervals in the pool">
-          {INTERVAL_ORDER.map((id) => {
-            const interval = INTERVALS[id];
-            const active = selectedIds.includes(id);
-            const locked = active && selectedIds.length <= MIN_INTERVALS;
-
-            return (
-              <button
-                key={id}
-                type="button"
-                className={`interval-chip ${active ? 'is-active' : ''}`}
-                onClick={() => onToggleInterval(id)}
-                aria-pressed={active}
-                title={
-                  locked
-                    ? 'Keep at least 3 intervals selected'
-                    : `${interval.name} · ${interval.semitones} semitone${
-                        interval.semitones === 1 ? '' : 's'
-                      }`
-                }
-              >
-                <span className="chip-short">{interval.short}</span>
-                <span className="chip-name">{interval.name}</span>
-                {active && <Check size={13} aria-hidden="true" />}
-              </button>
-            );
-          })}
-        </div>
-
-        {poolNotice && (
-          <p className="pool-notice" role="status">
-            {poolNotice}
+      {category === 'key-signatures' && (
+        <section className="setting-group">
+          <p className="setting-help">
+            There is nothing to set up here. Each question shows a key signature from all major keys.
           </p>
-        )}
+        </section>
+      )}
 
-        <p className="setting-help">Each question shows four choices. Keep at least three intervals in the pool.</p>
-      </section>
+      {category === 'rhythm' && (
+        <section className="setting-group">
+          <div className="setting-label-row">
+            <span className="setting-label">Level</span>
+            <span>{rhythmLevel.description}</span>
+          </div>
 
-      <section className="setting-group">
-        <div className="setting-label-row">
-          <span className="setting-label">Direction</span>
-          <span>
-            {settings.direction === 'mixed'
-              ? 'Up and down'
-              : settings.direction === 'up'
-                ? 'Low to high'
-                : settings.direction === 'down'
-                  ? 'High to low'
-                  : 'Both notes at once'}
-          </span>
-        </div>
+          <div className="segmented four" role="group" aria-label="Rhythm level">
+            {RHYTHM_LEVELS.map((level) => (
+              <button
+                key={level.id}
+                type="button"
+                className={settings.rhythmLevel === level.id ? 'is-active' : ''}
+                onClick={() => onRhythmLevelChange(level.id)}
+                aria-pressed={settings.rhythmLevel === level.id}
+                title={level.description}
+              >
+                Level {level.id}
+              </button>
+            ))}
+          </div>
 
-        <div className="segmented four" role="group" aria-label="Direction">
-          {DIRECTIONS.map((direction) => (
-            <button
-              key={direction.id}
-              type="button"
-              className={settings.direction === direction.id ? 'is-active' : ''}
-              onClick={() => onDirectionChange(direction.id)}
-              aria-pressed={settings.direction === direction.id}
-            >
-              {direction.id === 'up' && <ArrowUp size={14} aria-hidden="true" />}
-              {direction.id === 'down' && <ArrowDown size={14} aria-hidden="true" />}
-              {direction.id === 'mixed' && <Shuffle size={14} aria-hidden="true" />}
-              {direction.id === 'together' && <AudioLines size={14} aria-hidden="true" />}
-              {direction.label}
-            </button>
-          ))}
-        </div>
-      </section>
+          <p className="setting-help">
+            Level {rhythmLevel.id}: {rhythmLevel.description.toLowerCase()}. One bar per question.
+          </p>
 
-      <section className="setting-group">
-        <div className="setting-label-row">
-          <span className="setting-label">Reading options</span>
-        </div>
+          <div className="setting-label-row rhythm-option-row">
+            <span className="setting-label">Time signature</span>
+            <span>{meterLabel}</span>
+          </div>
 
-        <div className="toggle-list">
-          <div className="toggle-row">
-            <div>
-              <p className="toggle-title">Staff only</p>
-              <p className="toggle-desc">Keep both notes inside the staff.</p>
+          <div className="segmented cols-4" role="group" aria-label="Time signature">
+            {RHYTHM_METERS.map((meter) => (
+              <button
+                key={String(meter.id)}
+                type="button"
+                className={settings.rhythmMeter === meter.id ? 'is-active' : ''}
+                onClick={() => onRhythmMeterChange(meter.id)}
+                aria-pressed={settings.rhythmMeter === meter.id}
+                title={meter.id === 'auto' ? 'Follow the level' : `${meter.label} time`}
+              >
+                {meter.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="setting-label-row rhythm-option-row">
+            <span className="setting-label">Tempo</span>
+            <span>
+              {tempo.label} · {settings.rhythmBpm} beats per minute
+            </span>
+          </div>
+
+          <div className="segmented cols-5" role="group" aria-label="Metronome tempo">
+            {RHYTHM_TEMPOS.map((item) => (
+              <button
+                key={item.bpm}
+                type="button"
+                className={settings.rhythmBpm === item.bpm ? 'is-active' : ''}
+                onClick={() => onRhythmBpmChange(item.bpm)}
+                aria-pressed={settings.rhythmBpm === item.bpm}
+                aria-label={`${item.bpm} beats per minute, ${item.label}`}
+                title={`${item.bpm} beats per minute · ${item.label}`}
+              >
+                {item.bpm}
+              </button>
+            ))}
+          </div>
+
+          <p className="setting-help">
+            A correct tap keeps the rhythm. The count-in always clicks on every beat.
+          </p>
+
+          <div className="toggle-list rhythm-toggle-list">
+            <div className="toggle-row">
+              <div>
+                <p className="toggle-title">Metronome while tapping</p>
+                <p className="toggle-desc">Click on every beat while you tap the rhythm.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.rhythmClick}
+                aria-label="Metronome while tapping"
+                className={`switch ${settings.rhythmClick ? 'is-on' : ''}`}
+                onClick={() => onRhythmClickChange(!settings.rhythmClick)}
+              >
+                <span />
+              </button>
             </div>
+
+            <div className="toggle-row">
+              <div>
+                <p className="toggle-title">Swing eighth notes</p>
+                <p className="toggle-desc">
+                  {settings.rhythmLevel === 1
+                    ? 'Available from Level 2.'
+                    : 'Eighth-note pairs play long–short, like a shuffle.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.rhythmSwing}
+                aria-label="Swing eighth notes"
+                className={`switch ${settings.rhythmSwing ? 'is-on' : ''}`}
+                disabled={settings.rhythmLevel === 1}
+                onClick={() => onRhythmSwingChange(!settings.rhythmSwing)}
+              >
+                <span />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {usesKeyAndClef && (
+        <section className="setting-group">
+          <div className="setting-label-row">
+            <span className="setting-label">Key</span>
+            <span>{settings.keyMode === 'fixed' ? 'Same key each time' : 'New key each time'}</span>
+          </div>
+
+          <div className="segmented two" role="group" aria-label="Key mode">
             <button
               type="button"
-              role="switch"
-              aria-checked={settings.staffOnly}
-              aria-label="Staff only"
-              className={`switch ${settings.staffOnly ? 'is-on' : ''}`}
-              onClick={() => onStaffOnlyChange(!settings.staffOnly)}
+              className={settings.keyMode === 'fixed' ? 'is-active' : ''}
+              onClick={() => onKeyModeChange('fixed')}
+              aria-pressed={settings.keyMode === 'fixed'}
             >
-              <span />
+              Fixed key
+            </button>
+            <button
+              type="button"
+              className={settings.keyMode === 'random' ? 'is-active' : ''}
+              onClick={() => onKeyModeChange('random')}
+              aria-pressed={settings.keyMode === 'random'}
+            >
+              Random key
             </button>
           </div>
 
-          <div className="toggle-row">
-            <div>
-              <p className="toggle-title">Auto-play new interval</p>
-              <p className="toggle-desc">Hear it when the question appears.</p>
+          {settings.keyMode === 'fixed' ? (
+            <>
+              <div className="select-wrap">
+                <select
+                  value={settings.fixedKey}
+                  onChange={(event) => onFixedKeyChange(event.target.value)}
+                  aria-label="Fixed key"
+                >
+                  {KEYS.map((key) => (
+                    <option key={key.id} value={key.id}>
+                      {key.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={16} aria-hidden="true" />
+              </div>
+              <p className="setting-help">{currentKey.signature}</p>
+            </>
+          ) : (
+            <div className="random-key-note">
+              <Shuffle size={15} aria-hidden="true" />
+              A new major key for every question.
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.autoPlay}
-              aria-label="Auto-play new interval"
-              className={`switch ${settings.autoPlay ? 'is-on' : ''}`}
-              onClick={() => onAutoPlayChange(!settings.autoPlay)}
-            >
-              <span />
-            </button>
-          </div>
-        </div>
-      </section>
+          )}
+        </section>
+      )}
 
-      <p className="settings-foot">Settings save in this browser.</p>
+      {usesKeyAndClef && (
+        <section className="setting-group">
+          <div className="setting-label-row">
+            <span className="setting-label">Clef</span>
+            <span>{settings.clef === 'mixed' ? 'All four clefs' : `${CLEFS[settings.clef].name} clef`}</span>
+          </div>
+
+          <div className="clef-grid" role="group" aria-label="Clef">
+            {CLEF_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={`clef-button ${settings.clef === option.id ? 'is-active' : ''}`}
+                onClick={() => onClefChange(option.id)}
+                aria-pressed={settings.clef === option.id}
+                title={option.id === 'mixed' ? 'Mix treble, bass, alto, and tenor' : `${option.label} clef`}
+              >
+                <span className="clef-symbol" aria-hidden="true">
+                  {option.id === 'mixed' ? <Shuffle size={17} /> : option.symbol}
+                </span>
+                <span>{option.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <p className="setting-help">
+            {settings.clef === 'mixed'
+              ? 'Treble, bass, alto, and tenor clefs take turns.'
+              : `The ${CLEFS[settings.clef].name.toLowerCase()} clef stays on the staff.`}
+          </p>
+        </section>
+      )}
+
+      {category === 'intervals' && (
+        <section className="setting-group">
+          <div className="setting-label-row">
+            <span className="setting-label">Intervals</span>
+            <span>
+              {settings.intervals.length} selected
+              {activePreset ? ` · ${PRESET_LABELS[activePreset]}` : ' · Custom'}
+            </span>
+          </div>
+
+          <div className="segmented three" role="group" aria-label="Interval preset">
+            {PRESET_ORDER.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className={activePreset === preset ? 'is-active' : ''}
+                onClick={() => onPresetChange(preset)}
+                aria-pressed={activePreset === preset}
+              >
+                {PRESET_LABELS[preset]}
+              </button>
+            ))}
+          </div>
+
+          <div className="interval-grid" role="group" aria-label="Intervals in the pool">
+            {INTERVAL_ORDER.map((id) => {
+              const interval = INTERVALS[id];
+              const active = selectedIds.includes(id);
+              const locked = active && selectedIds.length <= MIN_INTERVALS;
+
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`interval-chip ${active ? 'is-active' : ''}`}
+                  onClick={() => onToggleInterval(id)}
+                  aria-pressed={active}
+                  title={
+                    locked
+                      ? 'Keep at least 3 intervals selected'
+                      : `${interval.name} · ${interval.semitones} semitone${
+                          interval.semitones === 1 ? '' : 's'
+                        }`
+                  }
+                >
+                  <span className="chip-short">{interval.short}</span>
+                  <span className="chip-name">{interval.name}</span>
+                  {active && <Check size={13} aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+
+          {poolNotice && (
+            <p className="pool-notice" role="status">
+              {poolNotice}
+            </p>
+          )}
+
+          <p className="setting-help">
+            Every interval in the pool appears as an answer choice. Keep at least three intervals.
+          </p>
+        </section>
+      )}
+
+      {category === 'intervals' && (
+        <section className="setting-group">
+          <div className="setting-label-row">
+            <span className="setting-label">Direction</span>
+            <span>
+              {settings.direction === 'mixed'
+                ? 'Up and down'
+                : settings.direction === 'up'
+                  ? 'Low to high'
+                  : settings.direction === 'down'
+                    ? 'High to low'
+                    : 'Both notes at once'}
+            </span>
+          </div>
+
+          <div className="segmented four" role="group" aria-label="Direction">
+            {DIRECTIONS.map((direction) => (
+              <button
+                key={direction.id}
+                type="button"
+                className={settings.direction === direction.id ? 'is-active' : ''}
+                onClick={() => onDirectionChange(direction.id)}
+                aria-pressed={settings.direction === direction.id}
+              >
+                {direction.id === 'up' && <ArrowUp size={14} aria-hidden="true" />}
+                {direction.id === 'down' && <ArrowDown size={14} aria-hidden="true" />}
+                {direction.id === 'mixed' && <Shuffle size={14} aria-hidden="true" />}
+                {direction.id === 'together' && <AudioLines size={14} aria-hidden="true" />}
+                {direction.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {usesAudio && category !== 'rhythm' && (
+        <section className="setting-group">
+          <div className="setting-label-row">
+            <span className="setting-label">Reading options</span>
+          </div>
+
+          <div className="toggle-list">
+            {usesKeyAndClef && (
+              <div className="toggle-row">
+                <div>
+                  <p className="toggle-title">Staff only</p>
+                  <p className="toggle-desc">Keep all notes inside the staff.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.staffOnly}
+                  aria-label="Staff only"
+                  className={`switch ${settings.staffOnly ? 'is-on' : ''}`}
+                  onClick={() => onStaffOnlyChange(!settings.staffOnly)}
+                >
+                  <span />
+                </button>
+              </div>
+            )}
+
+            <div className="toggle-row">
+              <div>
+                <p className="toggle-title">Auto-play new question</p>
+                <p className="toggle-desc">Hear it when the question appears.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.autoPlay}
+                aria-label="Auto-play new question"
+                className={`switch ${settings.autoPlay ? 'is-on' : ''}`}
+                onClick={() => onAutoPlayChange(!settings.autoPlay)}
+              >
+                <span />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
     </aside>
   );
 }

@@ -1,14 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
-import { Accidental, Formatter, Renderer, Stave, StaveNote, Voice } from 'vexflow/bravura';
+import { Accidental, Beam, Dot, Formatter, Renderer, Stave, StaveNote, Voice } from 'vexflow/bravura';
+import type { Question } from '../music/exercises';
 import {
-  CLEFS,
   accidentalToVex,
   shouldShowAccidental,
+  type ClefId,
+  type KeyDef,
   type Note,
-  type Question,
 } from '../music/theory';
 
 const STAFF_HEIGHT = 236;
+
+function makeNoteTickable(note: Note, clef: ClefId, key: KeyDef): StaveNote {
+  const staveNote = new StaveNote({
+    keys: [note.vexKey],
+    duration: 'q',
+    clef,
+    autoStem: true,
+  });
+  if (shouldShowAccidental(note, key)) {
+    staveNote.addModifier(new Accidental(accidentalToVex(note.accidental)), 0);
+  }
+  return staveNote;
+}
+
+function makeChordTickable(notes: Note[], clef: ClefId, key: KeyDef): StaveNote {
+  const sorted = [...notes]
+    .sort((a, b) => a.midi - b.midi)
+    .filter((note, index, list) => list.findIndex((item) => item.vexKey === note.vexKey) === index);
+  const staveNote = new StaveNote({
+    keys: sorted.map((note) => note.vexKey),
+    duration: 'q',
+    clef,
+    autoStem: true,
+  });
+  sorted.forEach((note, index) => {
+    if (shouldShowAccidental(note, key)) {
+      staveNote.addModifier(new Accidental(accidentalToVex(note.accidental)), index);
+    }
+  });
+  return staveNote;
+}
 
 export function Staff({ question }: { question: Question }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -41,68 +73,86 @@ export function Staff({ question }: { question: Question }) {
     const y = 82;
 
     const stave = new Stave(x, y, staveWidth);
+
+    if (question.category === 'key-signatures') {
+      stave.addClef('treble').addKeySignature(question.key.vex);
+      stave.setContext(context).draw();
+      return;
+    }
+
+    if (question.category === 'rhythm') {
+      stave.addClef('treble').addTimeSignature(`${question.beatsPerBar}/4`);
+      stave.setContext(context).draw();
+      const tickables = question.steps.map((step) => {
+        const note = new StaveNote({
+          keys: ['b/4'],
+          duration: step.duration,
+          clef: 'treble',
+          autoStem: true,
+        });
+        // VexFlow 5 sets the extra length from the 'd' suffix, but draws the dot only as a mark.
+        if (step.duration.endsWith('d')) note.addModifier(new Dot(), 0);
+        return note;
+      });
+      const beams = Beam.generateBeams(tickables);
+      drawTickables(
+        context,
+        stave,
+        tickables,
+        // Spread notes over the measure, but cap the width so sparse bars keep a tight gap.
+        tickables.length * 80 + 30,
+        question.beatsPerBar,
+        () => beams.forEach((beam) => beam.setContext(context).draw()),
+      );
+      return;
+    }
+
     stave.addClef(question.clef).addKeySignature(question.key.vex);
     stave.setContext(context).draw();
 
-    const addAccidental = (staveNote: StaveNote, note: Note, index: number) => {
-      if (shouldShowAccidental(note, question.key)) {
-        staveNote.addModifier(new Accidental(accidentalToVex(note.accidental)), index);
-      }
-    };
+    let tickables: StaveNote[];
+    if (question.category === 'note-reading') {
+      tickables = [makeNoteTickable(question.note, question.clef, question.key)];
+    } else if (question.category === 'chords') {
+      tickables = [makeChordTickable(question.notes, question.clef, question.key)];
+    } else if (question.direction === 'together') {
+      tickables = [makeChordTickable([question.lower, question.upper], question.clef, question.key)];
+    } else {
+      tickables = question.notes.map((note) => makeNoteTickable(note, question.clef, question.key));
+    }
 
-    const notes =
-      question.direction === 'together'
-        ? (() => {
-            const chordNotes =
-              question.upper.midi === question.lower.midi
-                ? [question.lower]
-                : [question.lower, question.upper];
-            const chord = new StaveNote({
-              keys: chordNotes.map((note) => note.vexKey),
-              duration: 'q',
-              clef: question.clef,
-              autoStem: true,
-            });
-            chordNotes.forEach((note, index) => addAccidental(chord, note, index));
-            return [chord];
-          })()
-        : question.notes.map((note) => {
-            const staveNote = new StaveNote({
-              keys: [note.vexKey],
-              duration: 'q',
-              clef: question.clef,
-              autoStem: true,
-            });
-            addAccidental(staveNote, note, 0);
-            return staveNote;
-          });
-
-    const voice = new Voice({ numBeats: 2, beatValue: 4 }).setMode(Voice.Mode.SOFT);
-    voice.addTickables(notes);
-
-    const noteStart = stave.getNoteStartX();
-    const noteEnd = stave.getNoteEndX();
-    const usable = Math.max(84, noteEnd - noteStart - 26);
-    const formatWidth = Math.min(210, usable);
-    const leftPad = Math.max(0, (usable - formatWidth) / 2);
-    stave.setNoteStartX(noteStart + leftPad);
-
-    new Formatter().joinVoices([voice]).format([voice], formatWidth);
-    voice.draw(context, stave);
+    drawTickables(context, stave, tickables);
   }, [question, width]);
-
-  const clef = CLEFS[question.clef];
 
   return (
     <div
       ref={hostRef}
       className="staff-host"
       role="img"
-      aria-label={
-        question.direction === 'together'
-          ? `Music staff with two notes sounded together in ${clef.name.toLowerCase()} clef, key of ${question.key.name}.`
-          : `Music staff with two notes in ${clef.name.toLowerCase()} clef, key of ${question.key.name}.`
-      }
+      aria-label={question.staffAria}
     />
   );
+}
+
+function drawTickables(
+  context: ReturnType<Renderer['getContext']>,
+  stave: Stave,
+  tickables: StaveNote[],
+  maxWidth = 210,
+  voiceBeats = 2,
+  afterDraw?: () => void,
+): void {
+  const voice = new Voice({ numBeats: voiceBeats, beatValue: 4 }).setMode(Voice.Mode.SOFT);
+  voice.addTickables(tickables);
+
+  const noteStart = stave.getNoteStartX();
+  const noteEnd = stave.getNoteEndX();
+  const usable = Math.max(84, noteEnd - noteStart - 26);
+  const formatWidth = tickables.length === 1 ? 1 : Math.min(maxWidth, usable);
+  const leftPad = Math.max(0, (usable - formatWidth) / 2);
+  stave.setNoteStartX(noteStart + leftPad);
+
+  new Formatter().joinVoices([voice]).format([voice], formatWidth);
+  voice.draw(context, stave);
+  afterDraw?.();
 }

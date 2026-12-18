@@ -1,0 +1,794 @@
+import {
+  CLEFS,
+  CLEF_IDS,
+  INTERVALS,
+  KEYS,
+  LETTERS,
+  LETTER_INDEX,
+  PRESETS,
+  accidentalSymbol,
+  getKey,
+  makeNote,
+  notesInKey,
+  normalizeIntervals,
+  semitonesLabel,
+  transposeByInterval,
+  type AnswerDirection,
+  type CategoryId,
+  type ClefId,
+  type IntervalDef,
+  type IntervalId,
+  type KeyDef,
+  type Note,
+  type RhythmLevel,
+  type RhythmMeter,
+  type Settings,
+} from './theory';
+
+export interface Choice {
+  id: string;
+  label: string;
+  short?: string;
+  hint?: string;
+}
+
+export interface NoteValueDef {
+  id: string;
+  name: string;
+  shortName: string;
+  beats: number;
+  duration: string;
+}
+
+export interface BaseQuestionData {
+  id: number;
+  category: CategoryId;
+  clef: ClefId;
+  key: KeyDef;
+  correctId: string;
+  options: Choice[];
+  feedbackText: string;
+  metaLine: string;
+  directionLabel: string;
+  staffHint: string;
+  staffAria: string;
+}
+
+export interface IntervalQuestion extends BaseQuestionData {
+  category: 'intervals';
+  interval: IntervalDef;
+  direction: AnswerDirection;
+  lower: Note;
+  upper: Note;
+  notes: [Note, Note];
+}
+
+export interface NoteQuestion extends BaseQuestionData {
+  category: 'note-reading';
+  note: Note;
+}
+
+export interface ChordQuestion extends BaseQuestionData {
+  category: 'chords';
+  notes: [Note, Note, Note];
+  degree: number;
+}
+
+export interface RhythmStep {
+  valueId: string;
+  name: string;
+  shortName: string;
+  duration: string;
+  beats: number;
+  onset: number;
+}
+
+export interface RhythmQuestion extends BaseQuestionData {
+  category: 'rhythm';
+  steps: RhythmStep[];
+  beatsPerBar: number;
+  level: RhythmLevel;
+}
+
+export interface KeySignatureQuestion extends BaseQuestionData {
+  category: 'key-signatures';
+}
+
+export type Question =
+  | IntervalQuestion
+  | NoteQuestion
+  | ChordQuestion
+  | RhythmQuestion
+  | KeySignatureQuestion;
+
+export interface CategoryInfo {
+  id: CategoryId;
+  label: string;
+  title: string;
+  intro: string;
+  eyebrow: string;
+  heading: string;
+  tip: string;
+}
+
+export const CATEGORIES: CategoryInfo[] = [
+  {
+    id: 'intervals',
+    label: 'Intervals',
+    title: 'Interval recognition',
+    intro: 'Read the two notes on the staff, then choose the interval between them.',
+    eyebrow: 'Interval',
+    heading: 'Name that interval',
+    tip: 'Find the lower note first. Then count the steps up to the upper note.',
+  },
+  {
+    id: 'note-reading',
+    label: 'Note reading',
+    title: 'Note reading',
+    intro: 'Read the note on the staff, then choose its name.',
+    eyebrow: 'Note',
+    heading: 'Name that note',
+    tip: 'Use the clef and the key signature first. Then find the line or space of the note.',
+  },
+  {
+    id: 'chords',
+    label: 'Chords',
+    title: 'Chord recognition',
+    intro: 'Read the three notes on the staff, then choose the type of triad.',
+    eyebrow: 'Chord',
+    heading: 'Name that chord',
+    tip: 'Check the third first: major or minor. Then check the fifth.',
+  },
+  {
+    id: 'rhythm',
+    label: 'Rhythm',
+    title: 'Rhythm trainer',
+    intro: 'Read the rhythm, listen to the metronome, and tap each note on the beat.',
+    eyebrow: 'Rhythm',
+    heading: 'Tap the rhythm',
+    tip: 'Count the beats in your head. Tap each note exactly on its beat.',
+  },
+  {
+    id: 'key-signatures',
+    label: 'Key signatures',
+    title: 'Key signatures',
+    intro: 'Read the key signature on the staff, then choose the major key.',
+    eyebrow: 'Key signature',
+    heading: 'Name the key',
+    tip: 'For sharps, go up one semitone from the last sharp. For flats, the second to last flat names the key.',
+  },
+];
+
+export function categoryInfo(id: CategoryId): CategoryInfo {
+  return CATEGORIES.find((item) => item.id === id) ?? CATEGORIES[0];
+}
+
+export function hasAudio(question: Question): boolean {
+  return question.category !== 'key-signatures';
+}
+
+export const NOTE_VALUES: NoteValueDef[] = [
+  { id: 'whole', name: 'Whole note', shortName: 'whole', beats: 4, duration: 'w' },
+  { id: 'dotted-half', name: 'Dotted half note', shortName: 'dotted half', beats: 3, duration: 'hd' },
+  { id: 'half', name: 'Half note', shortName: 'half', beats: 2, duration: 'h' },
+  { id: 'dotted-quarter', name: 'Dotted quarter note', shortName: 'dotted quarter', beats: 1.5, duration: 'qd' },
+  { id: 'quarter', name: 'Quarter note', shortName: 'quarter', beats: 1, duration: 'q' },
+  { id: 'eighth', name: 'Eighth note', shortName: 'eighth', beats: 0.5, duration: '8' },
+  { id: 'sixteenth', name: 'Sixteenth note', shortName: 'sixteenth', beats: 0.25, duration: '16' },
+];
+
+export interface RhythmLevelDef {
+  id: RhythmLevel;
+  description: string;
+  allowedValues: string[];
+  meters: number[];
+  minNotes: number;
+  maxNotes: number;
+}
+
+export const RHYTHM_LEVELS: RhythmLevelDef[] = [
+  {
+    id: 1,
+    description: 'Quarter and half notes',
+    allowedValues: ['half', 'quarter'],
+    meters: [2, 3, 4],
+    minNotes: 1,
+    maxNotes: 4,
+  },
+  {
+    id: 2,
+    description: 'Add eighth notes',
+    allowedValues: ['half', 'quarter', 'eighth'],
+    meters: [3, 4],
+    minNotes: 2,
+    maxNotes: 7,
+  },
+  {
+    id: 3,
+    description: 'Add dotted notes',
+    allowedValues: ['dotted-half', 'half', 'dotted-quarter', 'quarter', 'eighth'],
+    meters: [3, 4],
+    minNotes: 1,
+    maxNotes: 6,
+  },
+  {
+    id: 4,
+    description: 'Add sixteenth notes',
+    allowedValues: ['half', 'quarter', 'eighth', 'sixteenth'],
+    meters: [4],
+    minNotes: 2,
+    maxNotes: 10,
+  },
+];
+
+export const RHYTHM_TEMPOS: { bpm: number; label: string }[] = [
+  { bpm: 50, label: 'Very slow' },
+  { bpm: 60, label: 'Slow' },
+  { bpm: 80, label: 'Medium' },
+  { bpm: 100, label: 'Fast' },
+  { bpm: 120, label: 'Very fast' },
+];
+
+export const RHYTHM_METERS: { id: RhythmMeter; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 2, label: '2/4' },
+  { id: 3, label: '3/4' },
+  { id: 4, label: '4/4' },
+];
+
+// How far a tap may fall from the written onset and still count as in time.
+export const RHYTHM_TOLERANCE_BEATS = 0.2;
+// The swung off-beat eighth needs a tighter window, or a straight tap would pass.
+export const RHYTHM_SWING_TOLERANCE_BEATS = 0.12;
+
+type TriadQuality = 'major' | 'minor' | 'diminished' | 'augmented';
+
+const TRIAD_TYPES: { id: TriadQuality; label: string }[] = [
+  { id: 'major', label: 'Major triad' },
+  { id: 'minor', label: 'Minor triad' },
+  { id: 'diminished', label: 'Diminished triad' },
+  { id: 'augmented', label: 'Augmented triad' },
+];
+
+// Diatonic triads in a major key: I ii iii IV V vi vii°
+const DEGREE_QUALITY: TriadQuality[] = [
+  'major',
+  'minor',
+  'minor',
+  'major',
+  'major',
+  'minor',
+  'diminished',
+];
+
+const ROMAN_NUMERALS = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
+
+const RANDOM_KEYS = KEYS.filter((key) => key.accidentals <= 5);
+
+function shuffle<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function pick<T>(items: T[]): T {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
+function withArticle(name: string): string {
+  const lower = name.toLowerCase();
+  const article = lower === 'unison' ? 'a' : /^[aeiou]/.test(lower) ? 'an' : 'a';
+  return `${article} ${lower}`;
+}
+
+function rangeFor(clef: ClefId, staffOnly: boolean): { low: number; high: number } {
+  const config = CLEFS[clef];
+  return staffOnly
+    ? { low: config.bottomMidi, high: config.topMidi }
+    : { low: config.ledgerLowMidi, high: config.ledgerHighMidi };
+}
+
+function pickKey(settings: Settings, previous: Question | null): KeyDef {
+  if (settings.keyMode === 'fixed') return getKey(settings.fixedKey);
+  let key = pick(RANDOM_KEYS);
+  if (previous && RANDOM_KEYS.length > 1) {
+    let tries = 0;
+    while (key.id === previous.key.id && tries < 10) {
+      key = pick(RANDOM_KEYS);
+      tries += 1;
+    }
+  }
+  return key;
+}
+
+function pickClef(settings: Settings, previous: Question | null): ClefId {
+  let clef: ClefId = settings.clef === 'mixed' ? pick(CLEF_IDS) : settings.clef;
+  if (settings.clef === 'mixed' && previous && CLEF_IDS.length > 1) {
+    let tries = 0;
+    while (clef === previous.clef && tries < 10) {
+      clef = pick(CLEF_IDS);
+      tries += 1;
+    }
+  }
+  return clef;
+}
+
+function lowerNoteCandidates(
+  key: KeyDef,
+  interval: IntervalDef,
+  range: { low: number; high: number },
+): Note[] {
+  return notesInKey(key, range.low, range.high).filter((lower) => {
+    const upper = transposeByInterval(lower, interval);
+    return upper !== null && upper.midi >= range.low && upper.midi <= range.high;
+  });
+}
+
+// Every interval in the selected pool is an answer choice, ordered from
+// unison up to octave so the list reads like an interval chart.
+function buildIntervalOptions(correct: IntervalId, pool: IntervalId[]): Choice[] {
+  const ids = normalizeIntervals(pool.includes(correct) ? pool : [...pool, correct]);
+  return ids.map((id) => ({
+    id,
+    label: INTERVALS[id].name,
+    short: INTERVALS[id].short,
+    hint: semitonesLabel(INTERVALS[id].semitones),
+  }));
+}
+
+function generateIntervalQuestion(
+  settings: Settings,
+  previous: IntervalQuestion | null,
+  id: number,
+): IntervalQuestion {
+  const pool =
+    settings.intervals.length > 0 ? normalizeIntervals(settings.intervals) : [...PRESETS.common];
+  const key = pickKey(settings, previous);
+  const clef = pickClef(settings, previous);
+
+  // With "Staff only" on, prefer intervals that fit inside the five lines for this
+  // key and clef. Some extreme keys cannot fit every interval without ledger lines.
+  const staffSafePool = settings.staffOnly
+    ? pool.filter(
+        (item) => lowerNoteCandidates(key, INTERVALS[item], rangeFor(clef, true)).length > 0,
+      )
+    : pool;
+  const usablePool = staffSafePool.length > 0 ? staffSafePool : pool;
+
+  let intervalId = pick(usablePool);
+  if (usablePool.length > 1 && previous) {
+    let tries = 0;
+    while (intervalId === previous.interval.id && tries < 20) {
+      intervalId = pick(usablePool);
+      tries += 1;
+    }
+  }
+
+  const direction: AnswerDirection =
+    settings.direction === 'mixed' ? pick(['up', 'down'] as const) : settings.direction;
+
+  let candidates = lowerNoteCandidates(key, INTERVALS[intervalId], rangeFor(clef, settings.staffOnly));
+  if (candidates.length === 0) {
+    candidates = lowerNoteCandidates(key, INTERVALS[intervalId], rangeFor(clef, false));
+  }
+  if (candidates.length === 0) candidates = notesInKey(key, 0, 127);
+
+  let lower = pick(candidates);
+  if (previous && key.id === previous.key.id && clef === previous.clef && candidates.length > 1) {
+    const fresh = candidates.filter((note) => note.display !== previous.lower.display);
+    if (fresh.length > 0) lower = pick(fresh);
+  }
+
+  let interval: IntervalDef = INTERVALS[intervalId];
+  let upper = transposeByInterval(lower, interval);
+  let usableCorrect: IntervalId = intervalId;
+
+  if (!upper) {
+    // Defensive fallback: a unison always fits.
+    interval = INTERVALS.P1;
+    usableCorrect = 'P1';
+    upper = lower;
+  }
+
+  const notes: [Note, Note] = direction === 'down' ? [upper, lower] : [lower, upper];
+  const movement =
+    interval.id === 'P1'
+      ? `${lower.display} to ${upper.display}`
+      : direction === 'together'
+        ? `${lower.display} and ${upper.display} sounded together`
+        : direction === 'up'
+          ? `${lower.display} up to ${upper.display}`
+          : `${upper.display} down to ${lower.display}`;
+  const directionLabel =
+    interval.id === 'P1'
+      ? 'Same pitch'
+      : direction === 'together'
+        ? 'Together'
+        : direction === 'up'
+          ? 'Ascending'
+          : 'Descending';
+  const clefName = CLEFS[clef].name.toLowerCase();
+
+  return {
+    id,
+    category: 'intervals',
+    clef,
+    key,
+    interval,
+    direction,
+    lower,
+    upper,
+    notes,
+    correctId: usableCorrect,
+    options: buildIntervalOptions(usableCorrect, usablePool),
+    feedbackText: `${movement} is ${withArticle(interval.name)} (${semitonesLabel(
+      interval.semitones,
+    )}).`,
+    metaLine: `${key.name} · ${CLEFS[clef].name} clef · ${directionLabel}`,
+    directionLabel,
+    staffHint: 'Read the two notes',
+    staffAria:
+      direction === 'together'
+        ? `Music staff with two notes sounded together in ${clefName} clef, key of ${key.name}.`
+        : `Music staff with two notes in ${clefName} clef, key of ${key.name}.`,
+  };
+}
+
+function accidentalWord(accidental: number): string {
+  if (accidental === 1) return 'sharp';
+  if (accidental === -1) return 'flat';
+  if (accidental === 2) return 'double sharp';
+  if (accidental === -2) return 'double flat';
+  return 'natural';
+}
+
+function generateNoteQuestion(
+  settings: Settings,
+  previous: NoteQuestion | null,
+  id: number,
+): NoteQuestion {
+  const key = pickKey(settings, previous);
+  const clef = pickClef(settings, previous);
+
+  let candidates = notesInKey(
+    key,
+    rangeFor(clef, settings.staffOnly).low,
+    rangeFor(clef, settings.staffOnly).high,
+  );
+  if (candidates.length === 0) {
+    candidates = notesInKey(key, rangeFor(clef, false).low, rangeFor(clef, false).high);
+  }
+  if (candidates.length === 0) candidates = notesInKey(key, 0, 127);
+
+  let note = pick(candidates);
+  if (previous && candidates.length > 1) {
+    const fresh = candidates.filter((item) => item.display !== previous.note.display);
+    if (fresh.length > 0) note = pick(fresh);
+  }
+
+  const correct = note.name;
+  // Every note name of the key is a possible answer, in note order C to B.
+  const names = LETTERS.map(
+    (letter) => `${letter}${accidentalSymbol(key.keyAccidentals[letter])}`,
+  );
+  const options: Choice[] = names.map((name) => ({ id: name, label: name }));
+
+  const keyAccidental = key.keyAccidentals[note.letter];
+  const feedbackText =
+    keyAccidental === 0
+      ? `That note is ${note.display}.`
+      : `That note is ${note.display}. In ${key.name}, ${note.letter} is ${accidentalWord(
+          keyAccidental,
+        )}.`;
+  const clefName = CLEFS[clef].name.toLowerCase();
+
+  return {
+    id,
+    category: 'note-reading',
+    clef,
+    key,
+    note,
+    correctId: correct,
+    options,
+    feedbackText,
+    metaLine: `${key.name} · ${CLEFS[clef].name} clef`,
+    directionLabel: 'Note reading',
+    staffHint: 'Read the note',
+    staffAria: `Music staff with one note in ${clefName} clef, key of ${key.name}.`,
+  };
+}
+
+function triadFor(key: KeyDef, degreeIndex: number, rootOctave: number): [Note, Note, Note] {
+  const notes = [0, 2, 4].map((offset) => {
+    const index = degreeIndex + offset;
+    const degree = key.degrees[index % 7];
+    const octave = rootOctave + Math.floor(index / 7);
+    return makeNote(LETTER_INDEX[degree.letter], degree.accidental, octave);
+  });
+  return [notes[0], notes[1], notes[2]];
+}
+
+function generateChordQuestion(
+  settings: Settings,
+  previous: ChordQuestion | null,
+  id: number,
+): ChordQuestion {
+  const key = pickKey(settings, previous);
+  const clef = pickClef(settings, previous);
+
+  const collect = (range: { low: number; high: number }) => {
+    const found: { degree: number; notes: [Note, Note, Note] }[] = [];
+    for (let degree = 0; degree < 7; degree += 1) {
+      for (let octave = 2; octave <= 5; octave += 1) {
+        const notes = triadFor(key, degree, octave);
+        if (notes.every((note) => note.midi >= range.low && note.midi <= range.high)) {
+          found.push({ degree, notes });
+        }
+      }
+    }
+    return found;
+  };
+
+  let candidates = collect(rangeFor(clef, settings.staffOnly));
+  if (candidates.length === 0) candidates = collect(rangeFor(clef, false));
+  if (candidates.length === 0) candidates = [{ degree: 0, notes: triadFor(key, 0, 4) }];
+
+  let chosen = pick(candidates);
+  if (previous && candidates.length > 1) {
+    const fresh = candidates.filter(
+      (item) =>
+        !(item.degree === previous.degree && item.notes[0].display === previous.notes[0].display),
+    );
+    if (fresh.length > 0) chosen = pick(fresh);
+  }
+
+  const { degree, notes } = chosen;
+  const quality = DEGREE_QUALITY[degree];
+  const root = notes[0];
+  const qualityLabel = TRIAD_TYPES.find((type) => type.id === quality)?.label ?? 'Major triad';
+  const names = notes.map((note) => note.name).join('–');
+  const clefName = CLEFS[clef].name.toLowerCase();
+
+  return {
+    id,
+    category: 'chords',
+    clef,
+    key,
+    notes,
+    degree,
+    correctId: quality,
+    options: shuffle(TRIAD_TYPES).map((type) => ({ id: type.id, label: type.label })),
+    feedbackText: `${names} is a ${quality} triad on ${root.name}: chord ${
+      ROMAN_NUMERALS[degree]
+    } in ${key.name}.`,
+    metaLine: `${key.name} · ${CLEFS[clef].name} clef`,
+    directionLabel: 'Chord',
+    staffHint: 'Read the chord',
+    staffAria: `Music staff with a three-note chord in ${clefName} clef, key of ${key.name}.`,
+  };
+}
+
+function noteValue(id: string): NoteValueDef {
+  const found = NOTE_VALUES.find((value) => value.id === id);
+  if (!found) throw new Error(`Unknown note value: ${id}`);
+  return found;
+}
+
+// Build one bar from standard beat figures. Each figure starts on a beat and
+// keeps the beat visible: half notes start on beats 1 or 3 (beat 2 in 3/4),
+// dotted notes stand on a strong beat, and short notes stay inside one beat.
+function composeBar(beatsPerBar: number, level: RhythmLevel): NoteValueDef[] {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const notes: NoteValueDef[] = [];
+    let ok = true;
+    let beat = 0;
+
+    while (beat < beatsPerBar) {
+      const remaining = beatsPerBar - beat;
+      const options: NoteValueDef[][] = [[noteValue('quarter')]];
+
+      const halfBeats = beatsPerBar === 2 ? [0] : beatsPerBar === 3 ? [0, 1] : [0, 2];
+      if (remaining >= 2 && halfBeats.includes(beat)) {
+        options.push([noteValue('half')]);
+      }
+
+      if (level === 3) {
+        // Dotted half only at the start of the bar.
+        if (beat === 0 && remaining >= 3) options.push([noteValue('dotted-half')]);
+        // Classic dotted figure: dotted quarter then eighth, on a strong beat.
+        if (beat % 2 === 0 && remaining >= 2) {
+          options.push([noteValue('dotted-quarter'), noteValue('eighth')]);
+        }
+      }
+
+      if (level >= 2) {
+        options.push([noteValue('eighth'), noteValue('eighth')]);
+      }
+      if (level >= 4) {
+        options.push([noteValue('eighth'), noteValue('sixteenth'), noteValue('sixteenth')]);
+        options.push([noteValue('sixteenth'), noteValue('sixteenth'), noteValue('eighth')]);
+        options.push([
+          noteValue('sixteenth'),
+          noteValue('sixteenth'),
+          noteValue('sixteenth'),
+          noteValue('sixteenth'),
+        ]);
+      }
+
+      const figure = pick(options);
+      const length = figure.reduce((sum, value) => sum + value.beats, 0);
+      if (beat + length > beatsPerBar) {
+        ok = false;
+        break;
+      }
+      notes.push(...figure);
+      beat += length;
+    }
+
+    if (ok) return notes;
+  }
+
+  return Array.from({ length: beatsPerBar }, () => noteValue('quarter'));
+}
+
+function toRhythmSteps(defs: NoteValueDef[]): RhythmStep[] {
+  let onset = 0;
+  return defs.map((def) => {
+    const step: RhythmStep = {
+      valueId: def.id,
+      name: def.name,
+      shortName: def.shortName,
+      duration: def.duration,
+      beats: def.beats,
+      onset,
+    };
+    onset = Math.round((onset + def.beats) * 1000) / 1000;
+    return step;
+  });
+}
+
+function generateRhythmQuestion(
+  settings: Settings,
+  previous: RhythmQuestion | null,
+  id: number,
+): RhythmQuestion {
+  const levelDef = RHYTHM_LEVELS.find((item) => item.id === settings.rhythmLevel) ?? RHYTHM_LEVELS[0];
+
+  const meters =
+    settings.rhythmMeter === 'auto' ? levelDef.meters : [settings.rhythmMeter as number];
+  let beatsPerBar = meters[0];
+  let steps: RhythmStep[] = [];
+  const previousSignature = previous ? previous.steps.map((step) => step.valueId).join(' ') : '';
+
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const meter = pick(meters);
+    const defs = composeBar(meter, levelDef.id);
+    if (defs.length < levelDef.minNotes || defs.length > levelDef.maxNotes) continue;
+    const candidate = toRhythmSteps(defs);
+    const signature = candidate.map((step) => step.valueId).join(' ');
+    beatsPerBar = meter;
+    steps = candidate;
+    if (signature !== previousSignature) break;
+  }
+
+  if (steps.length === 0) {
+    beatsPerBar = meters[0];
+    steps = toRhythmSteps(Array.from({ length: beatsPerBar }, () => noteValue('quarter')));
+  }
+
+  const description = steps.map((step) => step.shortName).join(', ');
+
+  return {
+    id,
+    category: 'rhythm',
+    clef: 'treble',
+    key: getKey('C'),
+    steps,
+    beatsPerBar,
+    level: levelDef.id,
+    correctId: 'rhythm',
+    options: [],
+    feedbackText: `The rhythm is: ${description}.`,
+    metaLine: `${beatsPerBar}/4 time · Level ${levelDef.id}`,
+    directionLabel: `${beatsPerBar}/4 time`,
+    staffHint: 'Read the rhythm',
+    staffAria: `Music staff in ${beatsPerBar}/4 time with ${steps.length} notes to tap.`,
+  };
+}
+
+export interface RhythmTiming {
+  onset: number;
+  beats: number;
+}
+
+// Where each note sounds and should be tapped, in beats. With swing, every pair
+// of eighth notes inside one beat becomes a long–short pair (2/3 + 1/3 beat).
+export function rhythmTiming(question: RhythmQuestion, swing: boolean): RhythmTiming[] {
+  const timing = question.steps.map((step) => ({ onset: step.onset, beats: step.beats }));
+  if (!swing) return timing;
+
+  for (let index = 1; index < question.steps.length; index += 1) {
+    const previous = question.steps[index - 1];
+    const step = question.steps[index];
+    const isEighthPair =
+      previous.valueId === 'eighth' &&
+      step.valueId === 'eighth' &&
+      Math.abs(previous.onset - Math.round(previous.onset)) < 0.001;
+    if (isEighthPair) {
+      timing[index - 1] = { onset: previous.onset, beats: 2 / 3 };
+      timing[index] = { onset: previous.onset + 2 / 3, beats: 1 / 3 };
+    }
+  }
+
+  return timing;
+}
+
+// Compare tapped beat positions with the expected note onsets.
+export function evaluateRhythm(
+  question: RhythmQuestion,
+  tapsInBeats: number[],
+  swing = false,
+): boolean {
+  const timing = rhythmTiming(question, swing);
+  if (tapsInBeats.length !== timing.length) return false;
+  const sorted = [...tapsInBeats].sort((a, b) => a - b);
+  return timing.every((note, index) => {
+    const isSwungOffbeat = swing && Math.abs(note.beats - 1 / 3) < 0.001;
+    const tolerance = isSwungOffbeat ? RHYTHM_SWING_TOLERANCE_BEATS : RHYTHM_TOLERANCE_BEATS;
+    return Math.abs(sorted[index] - note.onset) <= tolerance;
+  });
+}
+
+function generateKeySignatureQuestion(
+  previous: KeySignatureQuestion | null,
+  id: number,
+): KeySignatureQuestion {
+  let key = pick(KEYS);
+  if (previous && KEYS.length > 1) {
+    const fresh = KEYS.filter((item) => item.id !== previous.key.id);
+    if (fresh.length > 0) key = pick(fresh);
+  }
+
+  // Every major key is a possible answer, in circle-of-fifths order.
+  const options: Choice[] = KEYS.map((item) => ({
+    id: item.id,
+    label: item.name,
+  }));
+
+  const signature = key.signature.charAt(0).toLowerCase() + key.signature.slice(1);
+
+  return {
+    id,
+    category: 'key-signatures',
+    clef: 'treble',
+    key,
+    correctId: key.id,
+    options,
+    feedbackText: `The key signature has ${signature}: ${key.name}.`,
+    metaLine: 'Treble clef · Major key',
+    directionLabel: 'Key signature',
+    staffHint: 'Read the key signature',
+    staffAria: `Music staff with the key signature of ${key.name} in treble clef.`,
+  };
+}
+
+export function generateQuestion(settings: Settings, previous?: Question | null): Question {
+  const prev = previous && previous.category === settings.category ? previous : null;
+  const id = (previous?.id ?? 0) + 1;
+
+  switch (settings.category) {
+    case 'note-reading':
+      return generateNoteQuestion(settings, prev as NoteQuestion | null, id);
+    case 'chords':
+      return generateChordQuestion(settings, prev as ChordQuestion | null, id);
+    case 'rhythm':
+      return generateRhythmQuestion(settings, prev as RhythmQuestion | null, id);
+    case 'key-signatures':
+      return generateKeySignatureQuestion(prev as KeySignatureQuestion | null, id);
+    default:
+      return generateIntervalQuestion(settings, prev as IntervalQuestion | null, id);
+  }
+}

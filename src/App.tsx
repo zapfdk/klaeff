@@ -3,39 +3,65 @@ import {
   ChevronRight,
   Flame,
   RotateCcw,
-  Sparkles,
   Target,
   Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { ExerciseCard, type AnswerStatus } from './components/ExerciseCard';
+import { ExerciseCard, preferredPlayMode, type AnswerStatus } from './components/ExerciseCard';
 import { SettingsPanel } from './components/SettingsPanel';
 import { Sidebar } from './components/Sidebar';
-import { playInterval, type PlayMode } from './music/audio';
+import { playQuestion, preloadPiano, type PlayMode } from './music/audio';
 import {
-  CLEFS,
+  CATEGORIES,
+  RHYTHM_LEVELS,
+  RHYTHM_METERS,
+  RHYTHM_TEMPOS,
+  categoryInfo,
+  generateQuestion,
+  hasAudio,
+  type Question,
+} from './music/exercises';
+import {
   CLEF_IDS,
   DEFAULT_SETTINGS,
   INTERVALS,
-  INTERVAL_ORDER,
   KEYS,
   MIN_INTERVALS,
   PRESETS,
-  generateQuestion,
   normalizeIntervals,
+  type CategoryId,
   type ClefId,
   type ClefSetting,
   type Direction,
   type IntervalId,
   type IntervalPresetId,
   type KeyMode,
-  type Question,
+  type RhythmLevel,
+  type RhythmMeter,
   type Settings,
 } from './music/theory';
 
 const SETTINGS_KEY = 'clef-settings-v1';
 const BEST_STREAK_KEY = 'clef-best-streak-v1';
+
+interface LastResult {
+  correct: boolean;
+  chosen: string;
+  answer: string;
+}
+
+function choiceLabel(question: Question, choiceId: string): string {
+  const choice = question.options.find((option) => option.id === choiceId);
+  if (!choice) return choiceId;
+  return choice.short ? `${choice.short} · ${choice.label}` : choice.label;
+}
+
+function rhythmAnswerLabel(question: Question): string {
+  return question.category === 'rhythm'
+    ? question.steps.map((step) => step.shortName).join(', ')
+    : '';
+}
 
 function freshDefaultSettings(): Settings {
   return { ...DEFAULT_SETTINGS, intervals: [...DEFAULT_SETTINGS.intervals] };
@@ -47,6 +73,10 @@ function loadSettings(): Settings {
     if (!raw) return freshDefaultSettings();
 
     const parsed = JSON.parse(raw) as Partial<Settings>;
+    const category: CategoryId =
+      typeof parsed.category === 'string' && CATEGORIES.some((item) => item.id === parsed.category)
+        ? (parsed.category as CategoryId)
+        : DEFAULT_SETTINGS.category;
     const keyMode: KeyMode = parsed.keyMode === 'random' ? 'random' : 'fixed';
     const fixedKey =
       typeof parsed.fixedKey === 'string' && KEYS.some((key) => key.id === parsed.fixedKey)
@@ -71,8 +101,22 @@ function loadSettings(): Settings {
       parsed.direction === 'together'
         ? parsed.direction
         : DEFAULT_SETTINGS.direction;
+    const rhythmLevel: RhythmLevel = RHYTHM_LEVELS.some((level) => level.id === parsed.rhythmLevel)
+      ? (parsed.rhythmLevel as RhythmLevel)
+      : DEFAULT_SETTINGS.rhythmLevel;
+    const rhythmBpm = RHYTHM_TEMPOS.some((item) => item.bpm === parsed.rhythmBpm)
+      ? (parsed.rhythmBpm as number)
+      : DEFAULT_SETTINGS.rhythmBpm;
+    const rhythmMeter: RhythmMeter = RHYTHM_METERS.some((item) => item.id === parsed.rhythmMeter)
+      ? (parsed.rhythmMeter as RhythmMeter)
+      : DEFAULT_SETTINGS.rhythmMeter;
+    const rhythmClick =
+      typeof parsed.rhythmClick === 'boolean' ? parsed.rhythmClick : DEFAULT_SETTINGS.rhythmClick;
+    const rhythmSwing =
+      typeof parsed.rhythmSwing === 'boolean' ? parsed.rhythmSwing : DEFAULT_SETTINGS.rhythmSwing;
 
     return {
+      category,
       keyMode,
       fixedKey,
       clef,
@@ -80,6 +124,11 @@ function loadSettings(): Settings {
       direction,
       staffOnly: typeof parsed.staffOnly === 'boolean' ? parsed.staffOnly : DEFAULT_SETTINGS.staffOnly,
       autoPlay: typeof parsed.autoPlay === 'boolean' ? parsed.autoPlay : DEFAULT_SETTINGS.autoPlay,
+      rhythmLevel,
+      rhythmBpm,
+      rhythmMeter,
+      rhythmClick,
+      rhythmSwing,
     };
   } catch {
     return freshDefaultSettings();
@@ -99,16 +148,19 @@ function loadBestStreak(): number {
 export default function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [question, setQuestion] = useState<Question>(() => generateQuestion(loadSettings()));
-  const [selected, setSelected] = useState<IntervalId | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
   const [status, setStatus] = useState<AnswerStatus>('idle');
   const [stats, setStats] = useState({ answered: 0, correct: 0, streak: 0 });
   const [bestStreak, setBestStreak] = useState<number>(() => loadBestStreak());
   const [soundOn, setSoundOn] = useState(true);
   const [poolNotice, setPoolNotice] = useState<{ id: number; message: string } | null>(null);
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
+  const [lastResult, setLastResult] = useState<LastResult | null>(null);
 
   const answerLock = useRef(false);
   const lastAutoPlayedQuestion = useRef<number | null>(null);
+
+  const meta = categoryInfo(settings.category);
 
   useEffect(() => {
     try {
@@ -139,20 +191,37 @@ export default function App() {
   }, [poolNotice]);
 
   useEffect(() => {
+    const warmPiano = () => preloadPiano();
+    window.addEventListener('pointerdown', warmPiano, { once: true });
+    window.addEventListener('keydown', warmPiano, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', warmPiano);
+      window.removeEventListener('keydown', warmPiano);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!settings.autoPlay) {
       lastAutoPlayedQuestion.current = null;
       return;
     }
-    if (!soundOn) return;
+    // The rhythm trainer plays only when the learner asks for it.
+    if (!soundOn || !hasAudio(question) || question.category === 'rhythm') return;
     if (lastAutoPlayedQuestion.current === question.id) return;
 
     const timer = window.setTimeout(() => {
       lastAutoPlayedQuestion.current = question.id;
-      playInterval(question, question.direction === 'together' ? 'harmonic' : 'melodic');
+      playQuestion(question, preferredPlayMode(question), settings.rhythmBpm);
     }, 320);
 
     return () => window.clearTimeout(timer);
-  }, [question, settings.autoPlay, soundOn]);
+  }, [question, settings.autoPlay, soundOn, settings.rhythmBpm]);
+
+  // After a correct answer, move to the next question at once.
+  useEffect(() => {
+    if (status !== 'correct') return;
+    startNewQuestion(settings);
+  }, [status, question.id, settings]);
 
   function showToast(message: string) {
     setToast({ id: Date.now(), message });
@@ -180,12 +249,17 @@ export default function App() {
     if (restart) startNewQuestion(next);
   }
 
-  function handleAnswer(option: IntervalId) {
+  function handleAnswer(choiceId: string) {
     if (answerLock.current || status !== 'idle') return;
     answerLock.current = true;
-    setSelected(option);
+    setSelected(choiceId);
 
-    const correct = option === question.interval.id;
+    const correct = choiceId === question.correctId;
+    setLastResult({
+      correct,
+      chosen: choiceLabel(question, choiceId),
+      answer: choiceLabel(question, question.correctId),
+    });
     if (correct) {
       const newStreak = stats.streak + 1;
       setStats({
@@ -205,6 +279,36 @@ export default function App() {
     }
   }
 
+  function handleRhythmResult(correct: boolean) {
+    if (answerLock.current || status !== 'idle') return;
+    answerLock.current = true;
+    setLastResult({ correct, chosen: 'Your taps', answer: rhythmAnswerLabel(question) });
+
+    if (correct) {
+      const newStreak = stats.streak + 1;
+      setStats({
+        answered: stats.answered + 1,
+        correct: stats.correct + 1,
+        streak: newStreak,
+      });
+      if (newStreak > bestStreak) setBestStreak(newStreak);
+      setStatus('correct');
+    } else {
+      setStats({
+        answered: stats.answered + 1,
+        correct: stats.correct,
+        streak: 0,
+      });
+      setStatus('wrong');
+    }
+  }
+
+  function handleRhythmRetry() {
+    if (status !== 'wrong') return;
+    answerLock.current = false;
+    setStatus('idle');
+  }
+
   function handleNext() {
     startNewQuestion(settings);
   }
@@ -218,7 +322,15 @@ export default function App() {
       showToast('Sound is off. Turn it on in the top bar.');
       return;
     }
-    playInterval(question, mode);
+    if (!hasAudio(question)) return;
+    playQuestion(question, mode, settings.rhythmBpm);
+  }
+
+  function handleCategoryChange(category: CategoryId) {
+    if (category === settings.category) return;
+    setPoolNotice(null);
+    setLastResult(null);
+    applySettings({ category });
   }
 
   function handleKeyModeChange(mode: KeyMode) {
@@ -268,8 +380,33 @@ export default function App() {
   function handleAutoPlayChange(value: boolean) {
     applySettings({ autoPlay: value }, false);
     if (value && !soundOn) {
-      showToast('Auto-play is on. Turn sound on to hear each interval.');
+      showToast('Auto-play is on. Turn sound on to hear each question.');
     }
+  }
+
+  function handleRhythmLevelChange(level: RhythmLevel) {
+    if (level === settings.rhythmLevel) return;
+    applySettings({ rhythmLevel: level });
+  }
+
+  function handleRhythmBpmChange(bpm: number) {
+    if (bpm === settings.rhythmBpm) return;
+    applySettings({ rhythmBpm: bpm });
+  }
+
+  function handleRhythmMeterChange(meter: RhythmMeter) {
+    if (meter === settings.rhythmMeter) return;
+    applySettings({ rhythmMeter: meter });
+  }
+
+  function handleRhythmClickChange(value: boolean) {
+    if (value === settings.rhythmClick) return;
+    applySettings({ rhythmClick: value }, false);
+  }
+
+  function handleRhythmSwingChange(value: boolean) {
+    if (value === settings.rhythmSwing) return;
+    applySettings({ rhythmSwing: value });
   }
 
   function handleSoundToggle() {
@@ -280,10 +417,6 @@ export default function App() {
     setStats({ answered: 0, correct: 0, streak: 0 });
     setBestStreak(0);
     showToast('Session stats reset.');
-  }
-
-  function handleSoonClick(label: string) {
-    showToast(`${label} is coming soon. Intervals are ready to practice.`);
   }
 
   useEffect(() => {
@@ -301,19 +434,20 @@ export default function App() {
         return;
       }
 
-      if (status === 'idle' && /^[1-4]$/.test(event.key)) {
+      if (status === 'idle' && /^[1-9]$/.test(event.key)) {
         const option = question.options[Number(event.key) - 1];
         if (option) {
           event.preventDefault();
-          handleAnswer(option);
+          handleAnswer(option.id);
         }
         return;
       }
 
       if (event.code === 'Space' && status === 'idle') {
-        if (tag === 'BUTTON') return;
+        // The rhythm trainer handles Space itself for Start and taps.
+        if (tag === 'BUTTON' || !hasAudio(question) || question.category === 'rhythm') return;
         event.preventDefault();
-        handlePlay(question.direction === 'together' ? 'harmonic' : 'melodic');
+        handlePlay(preferredPlayMode(question));
         return;
       }
 
@@ -333,14 +467,14 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <Sidebar onSoonClick={handleSoonClick} />
+      <Sidebar activeCategory={settings.category} onCategoryChange={handleCategoryChange} />
 
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
             <span className="topbar-kicker">Sight reading</span>
             <ChevronRight size={14} aria-hidden="true" />
-            <span className="topbar-current">Intervals</span>
+            <span className="topbar-current">{meta.label}</span>
           </div>
 
           <div className="topbar-right">
@@ -393,29 +527,60 @@ export default function App() {
         <main className="content">
           <div className="content-intro">
             <div>
-              <h1>Interval recognition</h1>
-              <p className="intro-text">
-                Read the two notes on the staff, then choose the interval between them.
-              </p>
-            </div>
-            <div className="intro-badge">
-              <Sparkles size={15} aria-hidden="true" />
-              Runs in your browser · No account
+              <h1>{meta.title}</h1>
+              <p className="intro-text">{meta.intro}</p>
             </div>
           </div>
 
           <div className="workspace">
-            <ExerciseCard
-              key={question.id}
-              question={question}
-              selected={selected}
-              status={status}
-              soundOn={soundOn}
-              onAnswer={handleAnswer}
-              onNext={handleNext}
-              onSkip={handleSkip}
-              onPlay={handlePlay}
-            />
+            <div className="workspace-main">
+              <ExerciseCard
+                key={question.id}
+                question={question}
+                selected={selected}
+                status={status}
+                soundOn={soundOn}
+                rhythmBpm={settings.rhythmBpm}
+                rhythmClick={settings.rhythmClick}
+                rhythmSwing={settings.rhythmSwing}
+                onAnswer={handleAnswer}
+                onRhythmResult={handleRhythmResult}
+                onRhythmRetry={handleRhythmRetry}
+                onNext={handleNext}
+                onSkip={handleSkip}
+                onPlay={handlePlay}
+              />
+
+              {lastResult && (
+                <section
+                  className="last-result"
+                  aria-label="Last question result"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <div className="last-result-head">
+                    <p className="last-result-label">Last question</p>
+                    <span
+                      className={`last-result-badge ${lastResult.correct ? 'is-correct' : 'is-wrong'}`}
+                    >
+                      {lastResult.correct ? 'Correct' : 'Wrong'}
+                    </span>
+                  </div>
+                  <dl className="last-result-rows">
+                    <div>
+                      <dt>Chosen answer</dt>
+                      <dd className={lastResult.correct ? 'is-correct' : 'is-wrong'}>
+                        {lastResult.chosen}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Correct answer</dt>
+                      <dd>{lastResult.answer}</dd>
+                    </div>
+                  </dl>
+                </section>
+              )}
+            </div>
 
             <SettingsPanel
               settings={settings}
@@ -428,6 +593,11 @@ export default function App() {
               onDirectionChange={handleDirectionChange}
               onStaffOnlyChange={handleStaffOnlyChange}
               onAutoPlayChange={handleAutoPlayChange}
+              onRhythmLevelChange={handleRhythmLevelChange}
+              onRhythmBpmChange={handleRhythmBpmChange}
+              onRhythmMeterChange={handleRhythmMeterChange}
+              onRhythmClickChange={handleRhythmClickChange}
+              onRhythmSwingChange={handleRhythmSwingChange}
             />
           </div>
         </main>
