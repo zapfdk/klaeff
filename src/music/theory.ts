@@ -37,7 +37,8 @@ export type CategoryId =
   | 'key-signatures';
 export type GuitarComplexity = 'triads' | 'sevenths' | 'extensions';
 export type GuitarStyle = 'any' | 'shell' | 'drop2' | 'drop3' | 'close' | 'triad';
-export type RhythmLevel = 1 | 2 | 3 | 4;
+export type RhythmMeasures = 1 | 2 | 4;
+export type RhythmLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 // 'auto' uses the meters of the chosen level. A number fixes the time signature.
 export type RhythmMeter = 'auto' | 2 | 3 | 4;
 export type IntervalId =
@@ -92,8 +93,15 @@ export interface Settings {
   rhythmLevel: RhythmLevel;
   rhythmBpm: number;
   rhythmMeter: RhythmMeter;
+  rhythmMeasures: RhythmMeasures;
   rhythmClick: boolean;
   rhythmSwing: boolean;
+  // Use changing staff pitches in rhythm questions instead of only B.
+  rhythmDifferentNotes: boolean;
+  // Add special rhythm figures to any level.
+  rhythmTriplets: boolean;
+  rhythmRests: boolean;
+  rhythmTies: boolean;
   // Daily practice reminder. The time is local, in 24-hour HH:MM form.
   dailyReminder: boolean;
   reminderTime: string;
@@ -315,8 +323,13 @@ export const DEFAULT_SETTINGS: Settings = {
   rhythmLevel: 1,
   rhythmBpm: 80,
   rhythmMeter: 'auto',
+  rhythmMeasures: 1,
   rhythmClick: true,
   rhythmSwing: false,
+  rhythmDifferentNotes: false,
+  rhythmTriplets: false,
+  rhythmRests: false,
+  rhythmTies: false,
   dailyReminder: false,
   reminderTime: '09:00',
 };

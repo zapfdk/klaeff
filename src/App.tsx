@@ -22,6 +22,7 @@ import { stopMicrophone } from './music/liveInput';
 import {
   CATEGORIES,
   RHYTHM_LEVELS,
+  RHYTHM_MEASURES,
   RHYTHM_METERS,
   RHYTHM_TEMPOS,
   categoryInfo,
@@ -29,6 +30,7 @@ import {
   generateQuestionFocused,
   hasAudio,
   parseChordInput,
+  rhythmPatternName,
   weakSpotLabel,
   type Question,
 } from './music/exercises';
@@ -61,6 +63,7 @@ import {
   type KeyMode,
   type NoteInputMode,
   type RhythmLevel,
+  type RhythmMeasures,
   type RhythmMeter,
   type Settings,
 } from './music/theory';
@@ -195,9 +198,10 @@ function choiceLabel(question: Question, choiceId: string): string {
 }
 
 function rhythmAnswerLabel(question: Question): string {
-  return question.category === 'rhythm'
-    ? question.steps.map((step) => step.shortName).join(', ')
-    : '';
+  if (question.category !== 'rhythm') return '';
+  const description = question.steps.map((step) => step.shortName).join(', ');
+  const name = rhythmPatternName(question);
+  return name ? `${name} · ${description}` : description;
 }
 
 function freshDefaultSettings(): Settings {
@@ -255,10 +259,31 @@ function loadSettings(): Settings {
     const rhythmMeter: RhythmMeter = RHYTHM_METERS.some((item) => item.id === parsed.rhythmMeter)
       ? (parsed.rhythmMeter as RhythmMeter)
       : DEFAULT_SETTINGS.rhythmMeter;
+    const rhythmMeasures: RhythmMeasures = RHYTHM_MEASURES.some(
+      (item) => item.id === parsed.rhythmMeasures,
+    )
+      ? (parsed.rhythmMeasures as RhythmMeasures)
+      : DEFAULT_SETTINGS.rhythmMeasures;
     const rhythmClick =
       typeof parsed.rhythmClick === 'boolean' ? parsed.rhythmClick : DEFAULT_SETTINGS.rhythmClick;
     const rhythmSwing =
       typeof parsed.rhythmSwing === 'boolean' ? parsed.rhythmSwing : DEFAULT_SETTINGS.rhythmSwing;
+    const rhythmDifferentNotes =
+      typeof parsed.rhythmDifferentNotes === 'boolean'
+        ? parsed.rhythmDifferentNotes
+        : DEFAULT_SETTINGS.rhythmDifferentNotes;
+    const rhythmTriplets =
+      typeof parsed.rhythmTriplets === 'boolean'
+        ? parsed.rhythmTriplets
+        : DEFAULT_SETTINGS.rhythmTriplets;
+    const rhythmRests =
+      typeof parsed.rhythmRests === 'boolean'
+        ? parsed.rhythmRests
+        : DEFAULT_SETTINGS.rhythmRests;
+    const rhythmTies =
+      typeof parsed.rhythmTies === 'boolean'
+        ? parsed.rhythmTies
+        : DEFAULT_SETTINGS.rhythmTies;
     const chordSet: ChordSet =
       parsed.chordSet === 'triads' || parsed.chordSet === 'sevenths'
         ? parsed.chordSet
@@ -338,8 +363,13 @@ function loadSettings(): Settings {
       rhythmLevel,
       rhythmBpm,
       rhythmMeter,
+      rhythmMeasures,
       rhythmClick,
       rhythmSwing,
+      rhythmDifferentNotes,
+      rhythmTriplets,
+      rhythmRests,
+      rhythmTies,
       dailyReminder:
         typeof parsed.dailyReminder === 'boolean'
           ? parsed.dailyReminder
@@ -696,10 +726,14 @@ export default function App() {
     setStatus(correct ? 'correct' : 'wrong');
   }
 
-  function handleRhythmResult(correct: boolean) {
+  function handleRhythmResult(correct: boolean, detected: string) {
     if (answerLock.current || status !== 'idle') return;
     answerLock.current = true;
-    setLastResult({ correct, chosen: 'Your taps', answer: rhythmAnswerLabel(question) });
+    setLastResult({
+      correct,
+      chosen: correct ? 'Your taps' : detected,
+      answer: rhythmAnswerLabel(question),
+    });
     recordResult(correct, question.correctId);
     setStatus(correct ? 'correct' : 'wrong');
   }
@@ -1067,6 +1101,11 @@ export default function App() {
     }
   }
 
+  function handleRhythmMeasuresChange(rhythmMeasures: RhythmMeasures) {
+    if (rhythmMeasures === settings.rhythmMeasures) return;
+    applySettings({ rhythmMeasures });
+  }
+
   function handleRhythmLevelChange(level: RhythmLevel) {
     if (level === settings.rhythmLevel) return;
     applySettings({ rhythmLevel: level });
@@ -1090,6 +1129,26 @@ export default function App() {
   function handleRhythmSwingChange(value: boolean) {
     if (value === settings.rhythmSwing) return;
     applySettings({ rhythmSwing: value });
+  }
+
+  function handleRhythmDifferentNotesChange(value: boolean) {
+    if (value === settings.rhythmDifferentNotes) return;
+    applySettings({ rhythmDifferentNotes: value });
+  }
+
+  function handleRhythmTripletsChange(value: boolean) {
+    if (value === settings.rhythmTriplets) return;
+    applySettings({ rhythmTriplets: value });
+  }
+
+  function handleRhythmRestsChange(value: boolean) {
+    if (value === settings.rhythmRests) return;
+    applySettings({ rhythmRests: value });
+  }
+
+  function handleRhythmTiesChange(value: boolean) {
+    if (value === settings.rhythmTies) return;
+    applySettings({ rhythmTies: value });
   }
 
   function handleSoundToggle() {
@@ -1772,6 +1831,9 @@ export default function App() {
                 rhythmBpm={settings.rhythmBpm}
                 rhythmClick={settings.rhythmClick}
                 rhythmSwing={settings.rhythmSwing}
+                rhythmTriplets={settings.rhythmTriplets}
+                rhythmRests={settings.rhythmRests}
+                rhythmTies={settings.rhythmTies}
                 onAnswer={handleAnswer}
                 onRhythmResult={handleRhythmResult}
                 onRhythmRetry={handleRhythmRetry}
@@ -1859,10 +1921,15 @@ export default function App() {
               onNoteAccidentalsChange={handleNoteAccidentalsChange}
               onAutoPlayChange={handleAutoPlayChange}
               onRhythmLevelChange={handleRhythmLevelChange}
+              onRhythmMeasuresChange={handleRhythmMeasuresChange}
               onRhythmBpmChange={handleRhythmBpmChange}
               onRhythmMeterChange={handleRhythmMeterChange}
               onRhythmClickChange={handleRhythmClickChange}
               onRhythmSwingChange={handleRhythmSwingChange}
+              onRhythmDifferentNotesChange={handleRhythmDifferentNotesChange}
+              onRhythmTripletsChange={handleRhythmTripletsChange}
+              onRhythmRestsChange={handleRhythmRestsChange}
+              onRhythmTiesChange={handleRhythmTiesChange}
             />
           </div>
             </>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Accidental, Beam, Dot, Formatter, Renderer, Stave, StaveNote, Voice } from 'vexflow/bravura';
-import type { Question } from '../music/exercises';
+import { Accidental, Formatter, Renderer, Stave, StaveNote, Voice } from 'vexflow/bravura';
+import type { Question, RhythmStep } from '../music/exercises';
+import { buildRhythmNotation, drawRhythmNotation } from './rhythmNotation';
 import {
   accidentalToVex,
   shouldShowAccidental,
@@ -10,6 +11,61 @@ import {
 } from '../music/theory';
 
 const STAFF_HEIGHT = 236;
+const RHYTHM_CLEF_WIDTH_FIRST = 54;
+const RHYTHM_CLEF_WIDTH_NEXT = 34;
+
+interface RhythmBarLayout {
+  steps: RhythmStep[];
+  minWidth: number;
+}
+
+function rhythmBarMinWidth(steps: RhythmStep[]): number {
+  const density = steps.reduce(
+    (sum, step) => sum + (step.beats <= 0.25 ? 30 : step.beats <= 0.5 ? 26 : 22),
+    0,
+  );
+  return Math.max(128, 54 + density);
+}
+
+// Split the bars into lines that fit the width, preferring fewer lines and no single-bar last line.
+function planRhythmSystems(bars: RhythmBarLayout[], contentWidth: number): number[][] {
+  const count = bars.length;
+  if (count === 0) return [];
+
+  let best: { groups: number[][]; score: number } | null = null;
+  const partitions = 1 << Math.max(0, count - 1);
+  for (let mask = 0; mask < partitions; mask += 1) {
+    const groups: number[][] = [];
+    let group: number[] = [];
+    for (let index = 0; index < count; index += 1) {
+      group.push(index);
+      if (index === count - 1 || (mask & (1 << index)) !== 0) {
+        groups.push(group);
+        group = [];
+      }
+    }
+    let fits = true;
+    let slackScore = 0;
+    for (const item of groups) {
+      const clefWidth = item.includes(0) ? RHYTHM_CLEF_WIDTH_FIRST : RHYTHM_CLEF_WIDTH_NEXT;
+      const required =
+        item.reduce((sum, barIndex) => sum + bars[barIndex].minWidth, 0) + clefWidth;
+      // One dense bar still gets its own line, scaled down to the available width.
+      if (item.length > 1 && required > contentWidth) {
+        fits = false;
+        break;
+      }
+      const slack = Math.max(0, contentWidth - required) / contentWidth;
+      slackScore += slack * slack;
+    }
+    if (!fits) continue;
+    const widowPenalty =
+      groups.length > 1 && groups[groups.length - 1].length === 1 ? 0.15 : 0;
+    const score = groups.length * 10 + slackScore + widowPenalty;
+    if (!best || score < best.score) best = { groups, score };
+  }
+  return best?.groups ?? [bars.map((_, index) => index)];
+}
 
 function makeNoteTickable(note: Note, clef: ClefId, key: KeyDef): StaveNote {
   const staveNote = new StaveNote({
@@ -67,51 +123,84 @@ export function Staff({ question }: { question: Question }) {
     const renderer = new Renderer(host, Renderer.Backends.SVG);
     // A shorter staff on narrow screens keeps the exercise visible on a phone.
     const compact = width < 520;
-    const height = compact ? 200 : STAFF_HEIGHT;
+    const contentWidth = Math.max(240, width - 28);
+    const x = (width - contentWidth) / 2;
+    const y = compact ? 68 : 82;
+    const systemGap = compact ? 96 : 108;
+
+    const rhythmBars: RhythmBarLayout[] | null =
+      question.category === 'rhythm'
+        ? Array.from({ length: question.measures ?? 1 }, (_, bar) => {
+            const barStart = bar * question.beatsPerBar;
+            const barEnd = barStart + question.beatsPerBar;
+            const steps = question.steps.filter(
+              (step) => step.onset >= barStart && step.onset < barEnd,
+            );
+            return { steps, minWidth: rhythmBarMinWidth(steps) };
+          })
+        : null;
+    const rhythmSystems = rhythmBars ? planRhythmSystems(rhythmBars, contentWidth) : [];
+    const baseHeight = compact ? 200 : STAFF_HEIGHT;
+    const height = baseHeight + Math.max(0, rhythmSystems.length - 1) * systemGap;
     renderer.resize(width, height);
+    // VexFlow writes a fixed pixel width on the host; remove it so the host can shrink on resize.
+    host.style.width = '';
+    host.style.height = '';
     const context = renderer.getContext();
 
-    const staveWidth = Math.max(240, width - 28);
-    const x = (width - staveWidth) / 2;
-    const y = compact ? 68 : 82;
-
-    const stave = new Stave(x, y, staveWidth);
-
     if (question.category === 'key-signatures') {
+      const stave = new Stave(x, y, contentWidth);
       stave.addClef('treble').addKeySignature(question.key.vex);
       stave.setContext(context).draw();
       return;
     }
 
     if (question.category === 'rhythm') {
-      stave.addClef('treble').addTimeSignature(`${question.beatsPerBar}/4`);
-      stave.setContext(context).draw();
-      const tickables = question.steps.map((step) => {
-        const note = new StaveNote({
-          keys: ['b/4'],
-          duration: step.duration,
-          clef: 'treble',
-          autoStem: true,
+      if (!rhythmBars) return;
+      const beatsPerBar = question.beatsPerBar;
+      let systemY = y;
+      rhythmSystems.forEach((group, systemIndex) => {
+        const groupBars = group.map((index) => rhythmBars[index]);
+        const clefWidth =
+          systemIndex === 0 ? RHYTHM_CLEF_WIDTH_FIRST : RHYTHM_CLEF_WIDTH_NEXT;
+        const baseWeights = groupBars.map(
+          (bar, index) => bar.minWidth + (index === 0 ? clefWidth : 0),
+        );
+        const baseTotal = baseWeights.reduce((sum, weight) => sum + weight, 0);
+        const slack = Math.max(0, contentWidth - baseTotal);
+        const widths = baseWeights.map((weight) => weight + (slack * weight) / baseTotal);
+
+        let cursorX = x;
+        groupBars.forEach((bar, barPosition) => {
+          const isLastInSystem = barPosition === groupBars.length - 1;
+          const barWidth = isLastInSystem
+            ? x + contentWidth - cursorX
+            : widths[barPosition];
+          const barStave = new Stave(cursorX, systemY, barWidth);
+          if (barPosition === 0) barStave.addClef('treble');
+          if (systemIndex === 0 && barPosition === 0) {
+            barStave.addTimeSignature(`${beatsPerBar}/4`);
+          }
+          barStave.setContext(context).draw();
+
+          if (bar.steps.length > 0) {
+            drawRhythmNotation(
+              context,
+              barStave,
+              buildRhythmNotation(bar.steps),
+              beatsPerBar,
+            );
+          }
+          cursorX += barWidth;
         });
-        // VexFlow 5 sets the extra length from the 'd' suffix, but draws the dot only as a mark.
-        if (step.duration.endsWith('d')) note.addModifier(new Dot(), 0);
-        return note;
+        systemY += systemGap;
       });
-      const beams = Beam.generateBeams(tickables);
-      drawTickables(
-        context,
-        stave,
-        tickables,
-        // Spread notes over the measure, but cap the width so sparse bars keep a tight gap.
-        tickables.length * 80 + 30,
-        question.beatsPerBar,
-        () => beams.forEach((beam) => beam.setContext(context).draw()),
-      );
       return;
     }
 
     if (question.category === 'guitar-voicings') return;
 
+    const stave = new Stave(x, y, contentWidth);
     stave.addClef(question.clef).addKeySignature(question.key.vex);
     stave.setContext(context).draw();
 

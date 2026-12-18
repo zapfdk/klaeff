@@ -1,4 +1,4 @@
-import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS } from './exercises';
+import { RHYTHM_LEVELS, RHYTHM_MEASURES, RHYTHM_METERS, RHYTHM_TEMPOS } from './exercises';
 import { GUITAR_COMPLEXITY_LABELS, GUITAR_STYLE_LABELS } from './guitar';
 import {
   ALL_KEYS,
@@ -22,6 +22,7 @@ import {
   type KeyMode,
   type NoteInputMode,
   type RhythmLevel,
+  type RhythmMeasures,
   type RhythmMeter,
   type Settings,
 } from './theory';
@@ -50,8 +51,13 @@ export interface ModeOptions {
   rhythmLevel?: RhythmLevel;
   rhythmBpm?: number;
   rhythmMeter?: RhythmMeter;
+  rhythmMeasures?: RhythmMeasures;
   rhythmClick?: boolean;
   rhythmSwing?: boolean;
+  rhythmDifferentNotes?: boolean;
+  rhythmTriplets?: boolean;
+  rhythmRests?: boolean;
+  rhythmTies?: boolean;
   keyMode?: KeyMode;
   keyFlavor?: KeyFlavor;
   fixedKey?: string;
@@ -129,8 +135,13 @@ function optionsFromSettings(category: CategoryId, settings: Settings): ModeOpti
         rhythmLevel: settings.rhythmLevel,
         rhythmBpm: settings.rhythmBpm,
         rhythmMeter: settings.rhythmMeter,
+        rhythmMeasures: settings.rhythmMeasures,
         rhythmClick: settings.rhythmClick,
         rhythmSwing: settings.rhythmSwing,
+        rhythmDifferentNotes: settings.rhythmDifferentNotes,
+        rhythmTriplets: settings.rhythmTriplets,
+        rhythmRests: settings.rhythmRests,
+        rhythmTies: settings.rhythmTies,
       };
     default:
       return {
@@ -194,8 +205,20 @@ export function applyModeOptions(base: Settings, category: CategoryId, options: 
   if (options.rhythmMeter !== undefined && RHYTHM_METERS.some((item) => item.id === options.rhythmMeter)) {
     next.rhythmMeter = options.rhythmMeter;
   }
+  if (
+    options.rhythmMeasures !== undefined &&
+    RHYTHM_MEASURES.some((item) => item.id === options.rhythmMeasures)
+  ) {
+    next.rhythmMeasures = options.rhythmMeasures;
+  }
   if (typeof options.rhythmClick === 'boolean') next.rhythmClick = options.rhythmClick;
   if (typeof options.rhythmSwing === 'boolean') next.rhythmSwing = options.rhythmSwing;
+  if (typeof options.rhythmDifferentNotes === 'boolean') {
+    next.rhythmDifferentNotes = options.rhythmDifferentNotes;
+  }
+  if (typeof options.rhythmTriplets === 'boolean') next.rhythmTriplets = options.rhythmTriplets;
+  if (typeof options.rhythmRests === 'boolean') next.rhythmRests = options.rhythmRests;
+  if (typeof options.rhythmTies === 'boolean') next.rhythmTies = options.rhythmTies;
   if (options.keyMode === 'fixed' || options.keyMode === 'random') next.keyMode = options.keyMode;
   if (options.keyFlavor && VALID_KEY_FLAVORS.includes(options.keyFlavor)) next.keyFlavor = options.keyFlavor;
   if (typeof options.fixedKey === 'string' && ALL_KEYS.some((key) => key.id === options.fixedKey)) {
@@ -661,8 +684,20 @@ function sanitizeModeOptions(category: CategoryId, input: unknown): ModeOptions 
   ) {
     result.rhythmMeter = raw.rhythmMeter as RhythmMeter;
   }
+  if (
+    typeof raw.rhythmMeasures === 'number' &&
+    RHYTHM_MEASURES.some((item) => item.id === raw.rhythmMeasures)
+  ) {
+    result.rhythmMeasures = raw.rhythmMeasures as RhythmMeasures;
+  }
   if (typeof raw.rhythmClick === 'boolean') result.rhythmClick = raw.rhythmClick;
   if (typeof raw.rhythmSwing === 'boolean') result.rhythmSwing = raw.rhythmSwing;
+  if (typeof raw.rhythmDifferentNotes === 'boolean') {
+    result.rhythmDifferentNotes = raw.rhythmDifferentNotes;
+  }
+  if (typeof raw.rhythmTriplets === 'boolean') result.rhythmTriplets = raw.rhythmTriplets;
+  if (typeof raw.rhythmRests === 'boolean') result.rhythmRests = raw.rhythmRests;
+  if (typeof raw.rhythmTies === 'boolean') result.rhythmTies = raw.rhythmTies;
   if (raw.keyMode === 'fixed' || raw.keyMode === 'random') result.keyMode = raw.keyMode;
   if (typeof raw.keyFlavor === 'string' && VALID_KEY_FLAVORS.includes(raw.keyFlavor as KeyFlavor)) {
     result.keyFlavor = raw.keyFlavor as KeyFlavor;
@@ -707,8 +742,14 @@ export function modeOptionSummary(category: CategoryId, options: ModeOptions): s
           : GUITAR_COMPLEXITY_LABELS[options.guitarComplexity ?? 'triads'];
       return `${styleLabel} · standard tuning`;
     }
-    case 'rhythm':
-      return `Level ${options.rhythmLevel ?? 1} · ${options.rhythmBpm ?? 80} BPM`;
+    case 'rhythm': {
+      const measures = options.rhythmMeasures ?? 1;
+      return `Level ${options.rhythmLevel ?? 1} · ${options.rhythmBpm ?? 80} BPM${
+        measures > 1 ? ` · ${measures} bars` : ''
+      }${options.rhythmDifferentNotes ? ' · different notes' : ''}${
+        options.rhythmTriplets ? ' · triplets' : ''
+      }${options.rhythmRests ? ' · rests' : ''}${options.rhythmTies ? ' · ties' : ''}`;
+    }
     default:
       return `${options.keyFlavor ?? 'major'} keys · ${options.keyMode === 'random' ? 'random' : 'same key'}`;
   }

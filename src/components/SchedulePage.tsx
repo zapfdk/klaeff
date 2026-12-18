@@ -10,7 +10,13 @@ import {
   type ScheduleTemplate,
   type TrainingSchedule,
 } from '../music/schedule';
-import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS, categoryInfo } from '../music/exercises';
+import {
+  RHYTHM_LEVELS,
+  RHYTHM_MEASURES,
+  RHYTHM_METERS,
+  RHYTHM_TEMPOS,
+  categoryInfo,
+} from '../music/exercises';
 import { GUITAR_COMPLEXITIES, GUITAR_STYLES } from '../music/guitar';
 import {
   LEDGER_LINE_OPTIONS,
@@ -28,6 +34,7 @@ import {
   type KeyMode,
   type NoteInputMode,
   type RhythmLevel,
+  type RhythmMeasures,
   type RhythmMeter,
   type Settings,
 } from '../music/theory';
@@ -423,6 +430,23 @@ export function SchedulePage({
                 ))}
               </select>
             </label>
+            <label className="schedule-field">
+              <span>Measures</span>
+              <select
+                value={options.rhythmMeasures ?? 1}
+                onChange={(event) =>
+                  changeOptions('rhythm', {
+                    rhythmMeasures: Number(event.target.value) as RhythmMeasures,
+                  })
+                }
+              >
+                {RHYTHM_MEASURES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="schedule-check">
               <input
                 type="checkbox"
@@ -442,6 +466,46 @@ export function SchedulePage({
                 }
               />
               Swing eighths
+            </label>
+            <label className="schedule-check">
+              <input
+                type="checkbox"
+                checked={options.rhythmDifferentNotes ?? false}
+                onChange={(event) =>
+                  changeOptions('rhythm', { rhythmDifferentNotes: event.target.checked })
+                }
+              />
+              Different notes
+            </label>
+            <label className="schedule-check">
+              <input
+                type="checkbox"
+                checked={options.rhythmTriplets ?? false}
+                onChange={(event) =>
+                  changeOptions('rhythm', { rhythmTriplets: event.target.checked })
+                }
+              />
+              Triplets
+            </label>
+            <label className="schedule-check">
+              <input
+                type="checkbox"
+                checked={options.rhythmRests ?? false}
+                onChange={(event) =>
+                  changeOptions('rhythm', { rhythmRests: event.target.checked })
+                }
+              />
+              Rests
+            </label>
+            <label className="schedule-check">
+              <input
+                type="checkbox"
+                checked={options.rhythmTies ?? false}
+                onChange={(event) =>
+                  changeOptions('rhythm', { rhythmTies: event.target.checked })
+                }
+              />
+              Ties
             </label>
           </>
         );

@@ -33,10 +33,11 @@ import {
   type KeyFlavor,
   type KeyMode,
   type RhythmLevel,
+  type RhythmMeasures,
   type RhythmMeter,
   type Settings,
 } from '../music/theory';
-import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS } from '../music/exercises';
+import { RHYTHM_LEVELS, RHYTHM_MEASURES, RHYTHM_METERS, RHYTHM_TEMPOS } from '../music/exercises';
 import { GUITAR_COMPLEXITIES, GUITAR_STYLES } from '../music/guitar';
 
 interface SettingsPanelProps {
@@ -60,10 +61,15 @@ interface SettingsPanelProps {
   onNoteAccidentalsChange: (value: boolean) => void;
   onAutoPlayChange: (value: boolean) => void;
   onRhythmLevelChange: (level: RhythmLevel) => void;
+  onRhythmMeasuresChange: (measures: RhythmMeasures) => void;
   onRhythmBpmChange: (bpm: number) => void;
   onRhythmMeterChange: (meter: RhythmMeter) => void;
   onRhythmClickChange: (value: boolean) => void;
   onRhythmSwingChange: (value: boolean) => void;
+  onRhythmDifferentNotesChange: (value: boolean) => void;
+  onRhythmTripletsChange: (value: boolean) => void;
+  onRhythmRestsChange: (value: boolean) => void;
+  onRhythmTiesChange: (value: boolean) => void;
 }
 
 const CLEF_OPTIONS: { id: ClefSetting; label: string; symbol: string }[] = [
@@ -124,10 +130,15 @@ export function SettingsPanel({
   onNoteAccidentalsChange,
   onAutoPlayChange,
   onRhythmLevelChange,
+  onRhythmMeasuresChange,
   onRhythmBpmChange,
   onRhythmMeterChange,
   onRhythmClickChange,
   onRhythmSwingChange,
+  onRhythmDifferentNotesChange,
+  onRhythmTripletsChange,
+  onRhythmRestsChange,
+  onRhythmTiesChange,
 }: SettingsPanelProps) {
   const category = settings.category;
   const keyOptions = category === 'intervals' ? KEYS : keysForFlavor(settings.keyFlavor);
@@ -218,8 +229,30 @@ export function SettingsPanel({
           </div>
 
           <p className="setting-help">
-            Level {rhythmLevel.id}: {rhythmLevel.description.toLowerCase()}. One bar per question.
+            Level {rhythmLevel.id}: {rhythmLevel.description.toLowerCase()}.
           </p>
+
+          <div className="setting-label-row rhythm-option-row">
+            <span className="setting-label">Measures</span>
+            <span>{settings.rhythmMeasures === 1 ? '1 bar' : `${settings.rhythmMeasures} bars`}</span>
+          </div>
+
+          <div className="segmented three" role="group" aria-label="Rhythm measures">
+            {RHYTHM_MEASURES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={settings.rhythmMeasures === item.id ? 'is-active' : ''}
+                onClick={() => onRhythmMeasuresChange(item.id)}
+                aria-pressed={settings.rhythmMeasures === item.id}
+                title={`${item.label} per question`}
+              >
+                {item.id}
+              </button>
+            ))}
+          </div>
+
+          <p className="setting-help">Number of bars in each rhythm question.</p>
 
           <div className="setting-label-row rhythm-option-row">
             <span className="setting-label">Time signature</span>
@@ -281,6 +314,76 @@ export function SettingsPanel({
                 aria-label="Metronome while tapping"
                 className={`switch ${settings.rhythmClick ? 'is-on' : ''}`}
                 onClick={() => onRhythmClickChange(!settings.rhythmClick)}
+              >
+                <span />
+              </button>
+            </div>
+
+            <div className="toggle-row">
+              <div>
+                <p className="toggle-title">Different notes</p>
+                <p className="toggle-desc">
+                  Use changing notes across the staff instead of the same B for every note.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.rhythmDifferentNotes}
+                aria-label="Different notes"
+                className={`switch ${settings.rhythmDifferentNotes ? 'is-on' : ''}`}
+                onClick={() => onRhythmDifferentNotesChange(!settings.rhythmDifferentNotes)}
+              >
+                <span />
+              </button>
+            </div>
+
+            <div className="toggle-row">
+              <div>
+                <p className="toggle-title">Triplets</p>
+                <p className="toggle-desc">Add eighth-note triplets to any level.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.rhythmTriplets}
+                aria-label="Triplets"
+                className={`switch ${settings.rhythmTriplets ? 'is-on' : ''}`}
+                onClick={() => onRhythmTripletsChange(!settings.rhythmTriplets)}
+              >
+                <span />
+              </button>
+            </div>
+
+            <div className="toggle-row">
+              <div>
+                <p className="toggle-title">Rests</p>
+                <p className="toggle-desc">Add rests to any level.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.rhythmRests}
+                aria-label="Rests"
+                className={`switch ${settings.rhythmRests ? 'is-on' : ''}`}
+                onClick={() => onRhythmRestsChange(!settings.rhythmRests)}
+              >
+                <span />
+              </button>
+            </div>
+
+            <div className="toggle-row">
+              <div>
+                <p className="toggle-title">Ties</p>
+                <p className="toggle-desc">Add tied notes to any level.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.rhythmTies}
+                aria-label="Ties"
+                className={`switch ${settings.rhythmTies ? 'is-on' : ''}`}
+                onClick={() => onRhythmTiesChange(!settings.rhythmTies)}
               >
                 <span />
               </button>

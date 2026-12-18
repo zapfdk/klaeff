@@ -23,11 +23,18 @@ import {
 } from '../src/music/theory';
 import { detectPitch, frequencyToMidi } from '../src/music/pitch';
 import {
+  NOTE_VALUES,
   RHYTHM_LEVELS,
+  RHYTHM_PATTERNS,
+  describeDetectedRhythm,
   evaluateRhythm,
   generateQuestion,
+  getAvailableRhythmPatterns,
   generateQuestionFocused,
   parseChordInput,
+  rhythmPatternName,
+  rhythmStepsFromTokens,
+  rhythmValueDef,
   rhythmTiming,
   weakSpotLabel,
   type ChordQuality,
@@ -423,6 +430,156 @@ describe('key signatures', () => {
 });
 
 describe('rhythm', () => {
+  it('uses valid common patterns for each level and meter', () => {
+    for (const level of RHYTHM_LEVELS) {
+      for (const [meter, patterns] of Object.entries(RHYTHM_PATTERNS[level.id])) {
+        expect(level.meters).toContain(Number(meter));
+        expect(patterns.length).toBeGreaterThan(0);
+        for (const pattern of patterns) {
+          const total = pattern.reduce((sum, token) => sum + rhythmValueDef(token).beats, 0);
+          expect(total, `${level.id}/${meter}: ${pattern.join(' ')}`).toBeCloseTo(Number(meter), 5);
+          for (const token of pattern) expect(level.allowedValues).toContain(token);
+          expect(pattern.length).toBeGreaterThanOrEqual(level.minNotes);
+          expect(pattern.length).toBeLessThanOrEqual(level.maxNotes);
+        }
+      }
+    }
+  });
+
+  it('includes triplets, rests and ties in new levels and with options', () => {
+    const generateMany = (patch: Partial<Settings>, count = 40) => {
+      const questions: RhythmQuestion[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const question = generateQuestion(
+          settings({ category: 'rhythm', rhythmMeter: 4, rhythmMeasures: 1, ...patch }),
+          null,
+        );
+        if (question.category === 'rhythm') questions.push(question);
+      }
+      return questions;
+    };
+
+    const level5 = generateMany({ rhythmLevel: 5 });
+    expect(level5.some((q) => q.steps.some((step) => step.triplet))).toBe(true);
+    expect(level5.every((q) => q.steps.every((step) => !step.rest && !step.tied))).toBe(true);
+
+    const level6 = generateMany({ rhythmLevel: 6 });
+    expect(level6.some((q) => q.steps.some((step) => step.rest))).toBe(true);
+    expect(level6.every((q) => q.steps.every((step) => !step.triplet && !step.tied))).toBe(true);
+
+    const level7 = generateMany({ rhythmLevel: 7 });
+    expect(level7.some((q) => q.steps.some((step) => step.tied))).toBe(true);
+
+    const withTriplets = generateMany({ rhythmLevel: 1, rhythmTriplets: true });
+    expect(withTriplets.some((q) => q.steps.some((step) => step.triplet))).toBe(true);
+    const withRests = generateMany({ rhythmLevel: 1, rhythmRests: true });
+    expect(withRests.some((q) => q.steps.some((step) => step.rest))).toBe(true);
+    const withTies = generateMany({ rhythmLevel: 1, rhythmTies: true });
+    expect(withTies.some((q) => q.steps.some((step) => step.tied))).toBe(true);
+
+    expect(getAvailableRhythmPatterns(1, 4, { triplets: true }).some((p) => p.includes('triplet-eighth'))).toBe(true);
+    expect(getAvailableRhythmPatterns(1, 4, { rests: true }).some((p) => p.includes('rest-quarter'))).toBe(true);
+    expect(getAvailableRhythmPatterns(1, 4, { ties: true }).some((p) => p.includes('~quarter'))).toBe(true);
+  });
+
+  it('skips rests and merges tied notes in rhythm timing', () => {
+    const question = {
+      id: 1,
+      category: 'rhythm',
+      clef: 'treble',
+      key: getKey('C'),
+      steps: rhythmStepsFromTokens(['quarter', 'rest-quarter', 'eighth', '~eighth', 'quarter']),
+      beatsPerBar: 4,
+      measures: 1,
+      level: 7,
+      correctId: 'rhythm',
+      options: [],
+      feedbackText: '',
+      metaLine: '',
+      directionLabel: '',
+      staffHint: '',
+      staffAria: '',
+    } as RhythmQuestion;
+    const timing = rhythmTiming(question, false);
+    expect(timing.map((item) => item.onset)).toEqual([0, 2, 3]);
+    expect(timing.map((item) => item.beats)).toEqual([1, 1, 1]);
+    expect(evaluateRhythm(question, [0, 2, 3], false)).toBe(true);
+    expect(evaluateRhythm(question, [0, 1, 2, 3], false)).toBe(false);
+
+    const tripletQuestion = {
+      ...question,
+      steps: rhythmStepsFromTokens(['triplet-eighth', 'triplet-eighth', 'triplet-eighth', 'quarter']),
+      beatsPerBar: 2,
+      level: 5,
+    } as RhythmQuestion;
+    const tripletTiming = rhythmTiming(tripletQuestion, false);
+    expect(tripletTiming).toHaveLength(4);
+    [0, 1 / 3, 2 / 3, 1].forEach((onset, index) => {
+      expect(tripletTiming[index].onset).toBeCloseTo(onset, 2);
+    });
+    expect(evaluateRhythm(tripletQuestion, [0, 1 / 3, 2 / 3, 1], false)).toBe(true);
+  });
+
+  it('keeps tied notes on the same pitch with different notes on', () => {
+    let sawTie = false;
+    for (let i = 0; i < 30; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'rhythm',
+          rhythmLevel: 7,
+          rhythmMeter: 4,
+          rhythmMeasures: 1,
+          rhythmDifferentNotes: true,
+        }),
+        null,
+      );
+      if (question.category !== 'rhythm') continue;
+      for (let index = 1; index < question.steps.length; index += 1) {
+        const step = question.steps[index];
+        const previous = question.steps[index - 1];
+        if (step.rest) continue;
+        expect(typeof step.vexKey).toBe('string');
+        if (step.tied) {
+          sawTie = true;
+          expect(step.vexKey).toBe(previous.vexKey);
+          expect(step.midi).toBe(previous.midi);
+        } else if (!previous.rest && !previous.tied) {
+          expect(step.vexKey).not.toBe(previous.vexKey);
+        }
+      }
+    }
+    expect(sawTie).toBe(true);
+  });
+
+  it('can use different staff notes in rhythm questions', () => {
+    const plain = generateQuestion(settings({ category: 'rhythm', rhythmDifferentNotes: false }), null);
+    expect(plain.category).toBe('rhythm');
+    if (plain.category === 'rhythm') {
+      expect(plain.steps.every((step) => step.vexKey === undefined)).toBe(true);
+    }
+
+    for (let i = 0; i < 12; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'rhythm',
+          rhythmDifferentNotes: true,
+          rhythmLevel: 4,
+          rhythmMeter: 4,
+          rhythmMeasures: 2,
+        }),
+        null,
+      );
+      expect(question.category).toBe('rhythm');
+      if (question.category !== 'rhythm') continue;
+      expect(question.steps.every((step) => typeof step.vexKey === 'string')).toBe(true);
+      expect(question.steps.every((step) => typeof step.midi === 'number')).toBe(true);
+      expect(new Set(question.steps.map((step) => step.vexKey)).size).toBeGreaterThan(1);
+      for (let index = 1; index < question.steps.length; index += 1) {
+        expect(question.steps[index].vexKey).not.toBe(question.steps[index - 1].vexKey);
+      }
+    }
+  });
+
   it('builds rhythms that fill the bar and pass with exact taps', () => {
     for (const level of RHYTHM_LEVELS) {
       for (let i = 0; i < 15; i += 1) {
@@ -478,6 +635,142 @@ describe('rhythm', () => {
     expect(swung[1].onset).toBeCloseTo(2 / 3, 6);
     expect(evaluateRhythm(question, [0, 2 / 3, 1.05], true)).toBe(true);
     expect(evaluateRhythm(question, [0, 0.5, 1], true)).toBe(false);
+  });
+
+  it('describes the rhythm that was actually tapped', () => {
+    expect(describeDetectedRhythm([0.05, 1.08, 2.1], 4)).toBe('quarter, quarter, half');
+    expect(describeDetectedRhythm([0, 0.5, 1, 1.5], 2)).toBe(
+      'eighth, eighth, eighth, eighth',
+    );
+    expect(describeDetectedRhythm([0.5, 1.5, 2.5, 3.5], 4)).toBe(
+      'eighth rest, quarter, quarter, quarter, eighth',
+    );
+    expect(describeDetectedRhythm([], 4)).toBe('no taps');
+    expect(describeDetectedRhythm([0, 1 / 3, 2 / 3, 1], 4)).toBe(
+      'triplet eighth, triplet eighth, triplet eighth, dotted half',
+    );
+  });
+
+  it('names common rhythm patterns', () => {
+    const makeQuestion = (valueIds: string[], beatsPerBar = 4, measures: 1 | 2 | 4 = 1) => {
+      let onset = 0;
+      const steps = valueIds.map((id) => {
+        const def = NOTE_VALUES.find((value) => value.id === id);
+        if (!def) throw new Error(`Missing value ${id}`);
+        const step = {
+          valueId: def.id,
+          name: def.name,
+          shortName: def.shortName,
+          duration: def.duration,
+          beats: def.beats,
+          onset,
+        };
+        onset = Math.round((onset + def.beats) * 1000) / 1000;
+        return step;
+      });
+      return {
+        id: 1,
+        category: 'rhythm',
+        clef: 'treble',
+        key: getKey('C'),
+        steps,
+        beatsPerBar,
+        measures,
+        level: 1,
+        correctId: 'rhythm',
+        options: [],
+        feedbackText: '',
+        metaLine: '',
+        directionLabel: '',
+        staffHint: '',
+        staffAria: '',
+      } as RhythmQuestion;
+    };
+
+    expect(rhythmPatternName(makeQuestion(['dotted-quarter', 'eighth', 'half']))).toBe(
+      'Dotted rhythm',
+    );
+    expect(rhythmPatternName(makeQuestion(['half', 'dotted-quarter', 'eighth']))).toBe(
+      'Dotted rhythm',
+    );
+    expect(
+      rhythmPatternName(
+        makeQuestion(['eighth', 'sixteenth', 'sixteenth', 'eighth', 'eighth', 'quarter', 'quarter']),
+      ),
+    ).toBe('Gallop rhythm');
+    expect(
+      rhythmPatternName(
+        makeQuestion(['sixteenth', 'sixteenth', 'eighth', 'sixteenth', 'sixteenth', 'eighth', 'quarter', 'quarter']),
+      ),
+    ).toBe('Reverse gallop');
+    expect(
+      rhythmPatternName(makeQuestion(['quarter', 'quarter', 'quarter', 'quarter'])),
+    ).toBe('Four-on-the-floor');
+    expect(rhythmPatternName(makeQuestion(['half', 'half']))).toBeNull();
+    expect(
+      rhythmPatternName(
+        makeQuestion(
+          ['dotted-quarter', 'eighth', 'half', 'quarter', 'quarter', 'half'],
+          4,
+          2,
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      rhythmPatternName(
+        makeQuestion(
+          ['dotted-quarter', 'eighth', 'half', 'dotted-quarter', 'eighth', 'half'],
+          4,
+          2,
+        ),
+      ),
+    ).toBe('Dotted rhythm');
+  });
+
+  it('builds rhythms with more than one bar', () => {
+    for (const measures of [2, 4] as const) {
+      for (let i = 0; i < 8; i += 1) {
+        const question = generateQuestion(
+          settings({
+            category: 'rhythm',
+            rhythmLevel: 2,
+            rhythmMeter: 4,
+            rhythmBpm: 80,
+            rhythmMeasures: measures,
+          }),
+          null,
+        ) as RhythmQuestion;
+        expect(question.measures).toBe(measures);
+        expect(question.metaLine).toContain(`${measures} bars`);
+        const total = question.steps.reduce((sum, step) => sum + step.beats, 0);
+        expect(total).toBeCloseTo(question.beatsPerBar * measures, 5);
+        for (let bar = 0; bar < measures; bar += 1) {
+          const barStart = bar * question.beatsPerBar;
+          const barSteps = question.steps.filter(
+            (step) => step.onset >= barStart && step.onset < barStart + question.beatsPerBar,
+          );
+          expect(barSteps.reduce((sum, step) => sum + step.beats, 0)).toBeCloseTo(
+            question.beatsPerBar,
+            5,
+          );
+        }
+        const taps = rhythmTiming(question, false).map((timing) => timing.onset);
+        expect(evaluateRhythm(question, taps, false)).toBe(true);
+        expect(taps[taps.length - 1]).toBeLessThan(question.beatsPerBar * measures);
+        expect(evaluateRhythm(question, taps.slice(0, -1), false)).toBe(false);
+      }
+    }
+
+    const next = applyModeOptions(settings(), 'rhythm', { rhythmMeasures: 4 });
+    expect(next.rhythmMeasures).toBe(4);
+    expect(defaultModeOptions('rhythm', next).rhythmMeasures).toBe(4);
+    const sanitized = sanitizeSchedule({
+      id: 'long',
+      name: 'Long',
+      sessionMinutes: 5,
+      modes: [{ category: 'rhythm', minutes: 5, options: { rhythmMeasures: 2 } }],
+    });
+    expect(sanitized?.modes[0].options.rhythmMeasures).toBe(2);
   });
 });
 

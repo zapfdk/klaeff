@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Play, RotateCcw, Square } from 'lucide-react';
 import { playQuestion, startRhythmSession, type RhythmSession } from '../music/audio';
-import { evaluateRhythm, type RhythmQuestion } from '../music/exercises';
+import {
+  describeDetectedRhythm,
+  evaluateRhythm,
+  rhythmTiming,
+  type RhythmQuestion,
+} from '../music/exercises';
 
 type Phase = 'ready' | 'counting' | 'recording' | 'done';
 
@@ -11,7 +16,7 @@ interface RhythmTrainerProps {
   clickWhileTapping: boolean;
   swing: boolean;
   soundOn: boolean;
-  onResult: (correct: boolean) => void;
+  onResult: (correct: boolean, detected: string) => void;
   onRetry: () => void;
 }
 
@@ -39,6 +44,7 @@ export function RhythmTrainer({
 }: RhythmTrainerProps) {
   const [phase, setPhase] = useState<Phase>('ready');
   const [beat, setBeat] = useState(-1);
+  const [measureIndex, setMeasureIndex] = useState(0);
   const [tapCount, setTapCount] = useState(0);
   const [result, setResult] = useState<boolean | null>(null);
 
@@ -54,8 +60,13 @@ export function RhythmTrainer({
 
   const beatMs = 60000 / bpm;
   const beatsPerBar = question.beatsPerBar;
+  const measures = question.measures ?? 1;
+  const totalBeats = beatsPerBar * measures;
   const countInBeats = beatsPerBar;
-  const expectedTaps = question.steps.length;
+  const timing = rhythmTiming(question, swing);
+  const expectedTaps = timing.length;
+  const hasRests = question.steps.some((step) => step.rest);
+  const hasTies = question.steps.some((step) => step.tied);
 
   function changePhase(next: Phase) {
     phaseRef.current = next;
@@ -78,18 +89,20 @@ export function RhythmTrainer({
     setResult(null);
     setTapCount(0);
     setBeat(0);
+    setMeasureIndex(0);
     countStartRef.current = performance.now() + 60;
     changePhase('counting');
 
     sessionRef.current = startRhythmSession({
       bpm,
       countInBeats,
-      playBeats: beatsPerBar,
+      playBeats: totalBeats,
       clickDuringPlay: clickWhileTapping,
       onRecordingStart: () => {
         windowStartRef.current = performance.now();
         changePhase('recording');
         setBeat(0);
+        setMeasureIndex(0);
       },
       onFinished: finish,
     });
@@ -101,8 +114,9 @@ export function RhythmTrainer({
         const index = Math.floor((now - countStartRef.current) / beatMs);
         setBeat(Math.max(0, Math.min(countInBeats - 1, index)));
       } else if (phaseRef.current === 'recording') {
-        const index = Math.floor((now - windowStartRef.current) / beatMs);
-        setBeat(Math.max(0, Math.min(beatsPerBar - 1, index)));
+        const index = Math.max(0, Math.min(totalBeats - 1, Math.floor((now - windowStartRef.current) / beatMs)));
+        setBeat(index % beatsPerBar);
+        setMeasureIndex(Math.min(measures - 1, Math.floor(index / beatsPerBar)));
       }
     }, 50);
   }
@@ -113,10 +127,12 @@ export function RhythmTrainer({
     sessionRef.current = null;
     clearTicker();
     setBeat(-1);
+    setMeasureIndex(0);
     changePhase('done');
     const correct = evaluateRhythm(question, tapsRef.current, swing);
+    const detected = describeDetectedRhythm(tapsRef.current, totalBeats);
     setResult(correct);
-    onResult(correct);
+    onResult(correct, detected);
   }
 
   // Try the same rhythm again after a wrong result.
@@ -128,6 +144,7 @@ export function RhythmTrainer({
     setResult(null);
     setTapCount(0);
     setBeat(-1);
+    setMeasureIndex(0);
     changePhase('ready');
     onRetry();
   }
@@ -141,6 +158,7 @@ export function RhythmTrainer({
     tapsRef.current = [];
     setTapCount(0);
     setBeat(-1);
+    setMeasureIndex(0);
     changePhase('ready');
   }
 
@@ -151,7 +169,7 @@ export function RhythmTrainer({
     lastTapRef.current = now;
 
     const offset = (now - windowStartRef.current) / beatMs;
-    if (offset < 0 || offset > beatsPerBar + 0.25) return;
+    if (offset < 0 || offset > totalBeats + 0.25) return;
 
     tapsRef.current = [...tapsRef.current, offset];
     setTapCount(tapsRef.current.length);
@@ -206,7 +224,7 @@ export function RhythmTrainer({
   });
 
   return (
-    <div className="rhythm-panel" data-onsets={question.steps.map((step) => step.onset).join(',')}>
+    <div className="rhythm-panel" data-onsets={timing.map((note) => note.onset).join(',')}>
       <div className="answer-heading">
         <h3>Tap the rhythm</h3>
         <span>
@@ -223,7 +241,9 @@ export function RhythmTrainer({
       {phase === 'ready' && (
         <>
           <p className="rhythm-instructions">
-            Listen to the count-in, then tap each note on the beat. Use the Space key or the tap pad.
+            Listen to the count-in, then tap each note on the beat.
+            {hasRests ? ' Skip rests.' : ''}
+            {hasTies ? ' Tied notes are one tap.' : ''} Use the Space key or the tap pad.
           </p>
           <div className="rhythm-controls">
             <button
@@ -239,7 +259,7 @@ export function RhythmTrainer({
             <button
               type="button"
               className="play-button secondary"
-              onClick={() => playQuestion(question, 'melodic', bpm, swing)}
+              onClick={() => playQuestion(question, 'melodic', bpm, swing, false)}
               disabled={!soundOn}
             >
               <AudioLines size={16} aria-hidden="true" />
@@ -268,7 +288,8 @@ export function RhythmTrainer({
       {phase === 'recording' && (
         <>
           <p className="rhythm-instructions">
-            Tap each note now. {tapCount} of {expectedTaps} taps.
+            Tap each note now.{measures > 1 ? ` Bar ${measureIndex + 1} of ${measures}.` : ''}{' '}
+            {tapCount} of {expectedTaps} taps.
           </p>
           <BeatRow count={beatsPerBar} active={beat} />
           <button

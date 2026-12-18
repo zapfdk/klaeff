@@ -263,6 +263,7 @@ function scheduleQuestion(
   bpm: number,
   start: number,
   swing: boolean,
+  countIn = true,
 ): void {
   switch (question.category) {
     case 'intervals': {
@@ -287,13 +288,14 @@ function scheduleQuestion(
       question.notes.forEach((note) => playNote(context, note.midi, start, 1.7, 0.45));
       return;
     case 'rhythm': {
-      // One bar of metronome count-in, then the rhythm with clicks on each beat.
+      // Optionally one bar of metronome count-in, then the rhythm with clicks on each beat.
       const beatSec = 60 / bpm;
-      const countIn = question.beatsPerBar;
-      const totalBeats = countIn + question.beatsPerBar;
+      const leadIn = countIn ? question.beatsPerBar : 0;
+      const playBeats = question.beatsPerBar * (question.measures ?? 1);
+      const totalBeats = leadIn + playBeats;
 
       for (let beat = 0; beat < totalBeats; beat += 1) {
-        const accent = beat === 0 || beat === countIn;
+        const accent = beat === 0 || (leadIn > 0 && beat === leadIn);
         scheduleMetronomeClick(context, start + beat * beatSec, accent);
       }
 
@@ -301,8 +303,8 @@ function scheduleQuestion(
       timing.forEach((note) => {
         playNote(
           context,
-          69,
-          start + (countIn + note.onset) * beatSec,
+          note.midi ?? 69,
+          start + (leadIn + note.onset) * beatSec,
           Math.max(0.18, note.beats * beatSec * 0.92),
           0.7,
         );
@@ -318,15 +320,31 @@ function playQuestionWithFallback(
   mode: PlayMode,
   bpm: number,
   swing: boolean,
+  countIn: boolean,
 ): void {
   try {
-    scheduleQuestion(context, scheduleTone, question, mode, bpm, context.currentTime + 0.035, swing);
+    scheduleQuestion(
+      context,
+      scheduleTone,
+      question,
+      mode,
+      bpm,
+      context.currentTime + 0.035,
+      swing,
+      countIn,
+    );
   } catch {
     // Audio is an optional aid. The exercise still works if the browser blocks it.
   }
 }
 
-export function playQuestion(question: Question, mode: PlayMode, bpm = 80, swing = false): void {
+export function playQuestion(
+  question: Question,
+  mode: PlayMode,
+  bpm = 80,
+  swing = false,
+  countIn = true,
+): void {
   if (question.category === 'key-signatures' || question.category === 'guitar-voicings') return;
 
   let context: AudioContext;
@@ -351,13 +369,14 @@ export function playQuestion(question: Question, mode: PlayMode, bpm = 80, swing
             bpm,
             context.currentTime + 0.05,
             swing,
+            countIn,
           );
         } catch {
-          playQuestionWithFallback(context, question, mode, bpm, swing);
+          playQuestionWithFallback(context, question, mode, bpm, swing, countIn);
         }
       })
       .catch(() => {
-        playQuestionWithFallback(context, question, mode, bpm, swing);
+        playQuestionWithFallback(context, question, mode, bpm, swing, countIn);
       });
   };
 

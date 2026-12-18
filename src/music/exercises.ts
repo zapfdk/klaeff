@@ -38,6 +38,7 @@ import {
   type Letter,
   type Note,
   type RhythmLevel,
+  type RhythmMeasures,
   type RhythmMeter,
   type Settings,
 } from './theory';
@@ -65,6 +66,9 @@ export interface NoteValueDef {
   shortName: string;
   beats: number;
   duration: string;
+  rest?: boolean;
+  triplet?: boolean;
+  tied?: boolean;
 }
 
 export interface BaseQuestionData {
@@ -121,12 +125,18 @@ export interface RhythmStep {
   duration: string;
   beats: number;
   onset: number;
+  rest?: boolean;
+  triplet?: boolean;
+  tied?: boolean;
+  vexKey?: string;
+  midi?: number;
 }
 
 export interface RhythmQuestion extends BaseQuestionData {
   category: 'rhythm';
   steps: RhythmStep[];
   beatsPerBar: number;
+  measures?: RhythmMeasures;
   level: RhythmLevel;
 }
 
@@ -227,6 +237,32 @@ export const NOTE_VALUES: NoteValueDef[] = [
   { id: 'sixteenth', name: 'Sixteenth note', shortName: 'sixteenth', beats: 0.25, duration: '16' },
 ];
 
+export const SPECIAL_RHYTHM_VALUES: NoteValueDef[] = [
+  { id: 'rest-half', name: 'Half rest', shortName: 'half rest', beats: 2, duration: 'hr', rest: true },
+  { id: 'rest-quarter', name: 'Quarter rest', shortName: 'quarter rest', beats: 1, duration: 'qr', rest: true },
+  { id: 'rest-eighth', name: 'Eighth rest', shortName: 'eighth rest', beats: 0.5, duration: '8r', rest: true },
+  { id: 'rest-sixteenth', name: 'Sixteenth rest', shortName: 'sixteenth rest', beats: 0.25, duration: '16r', rest: true },
+  { id: 'triplet-eighth', name: 'Triplet eighth note', shortName: 'triplet eighth', beats: 1 / 3, duration: '8', triplet: true },
+];
+
+// Resolve a pattern token. A leading ~ marks a note tied from the previous note.
+export function rhythmValueDef(token: string): NoteValueDef {
+  const tied = token.startsWith('~');
+  const baseId = tied ? token.slice(1) : token;
+  const base =
+    NOTE_VALUES.find((value) => value.id === baseId) ??
+    SPECIAL_RHYTHM_VALUES.find((value) => value.id === baseId);
+  if (!base) throw new Error(`Unknown rhythm token: ${token}`);
+  if (!tied) return base;
+  return {
+    ...base,
+    id: token,
+    name: `Tied ${base.name.toLowerCase()}`,
+    shortName: `tied ${base.shortName}`,
+    tied: true,
+  };
+}
+
 export interface RhythmLevelDef {
   id: RhythmLevel;
   description: string;
@@ -269,6 +305,39 @@ export const RHYTHM_LEVELS: RhythmLevelDef[] = [
     minNotes: 2,
     maxNotes: 10,
   },
+  {
+    id: 5,
+    description: 'Add triplets',
+    allowedValues: ['half', 'quarter', 'triplet-eighth'],
+    meters: [2, 3, 4],
+    minNotes: 2,
+    maxNotes: 9,
+  },
+  {
+    id: 6,
+    description: 'Add rests',
+    allowedValues: ['half', 'quarter', 'eighth', 'rest-half', 'rest-quarter', 'rest-eighth'],
+    meters: [2, 3, 4],
+    minNotes: 2,
+    maxNotes: 8,
+  },
+  {
+    id: 7,
+    description: 'Add ties and mixed rhythms',
+    allowedValues: [
+      'half',
+      'quarter',
+      'eighth',
+      'triplet-eighth',
+      'rest-quarter',
+      'rest-eighth',
+      '~quarter',
+      '~eighth',
+    ],
+    meters: [2, 3, 4],
+    minNotes: 2,
+    maxNotes: 10,
+  },
 ];
 
 export const RHYTHM_TEMPOS: { bpm: number; label: string }[] = [
@@ -284,6 +353,12 @@ export const RHYTHM_METERS: { id: RhythmMeter; label: string }[] = [
   { id: 2, label: '2/4' },
   { id: 3, label: '3/4' },
   { id: 4, label: '4/4' },
+];
+
+export const RHYTHM_MEASURES: { id: RhythmMeasures; label: string }[] = [
+  { id: 1, label: '1 bar' },
+  { id: 2, label: '2 bars' },
+  { id: 4, label: '4 bars' },
 ];
 
 // How far a tap may fall from the written onset and still count as in time.
@@ -1060,79 +1135,369 @@ function generateChordQuestion(
   };
 }
 
-function noteValue(id: string): NoteValueDef {
-  const found = NOTE_VALUES.find((value) => value.id === id);
-  if (!found) throw new Error(`Unknown note value: ${id}`);
-  return found;
+const TRIPLET_BEAT = ['triplet-eighth', 'triplet-eighth', 'triplet-eighth'];
+
+const TRIPLET_PATTERNS: Record<number, string[][]> = {
+  2: [
+    [...TRIPLET_BEAT, 'quarter'],
+    ['quarter', ...TRIPLET_BEAT],
+    [...TRIPLET_BEAT, ...TRIPLET_BEAT],
+  ],
+  3: [
+    ['half', ...TRIPLET_BEAT],
+    ['quarter', ...TRIPLET_BEAT, 'quarter'],
+    [...TRIPLET_BEAT, 'quarter', 'quarter'],
+    ['quarter', 'quarter', ...TRIPLET_BEAT],
+    [...TRIPLET_BEAT, 'half'],
+    [...TRIPLET_BEAT, ...TRIPLET_BEAT, 'quarter'],
+  ],
+  4: [
+    ['half', ...TRIPLET_BEAT, 'quarter'],
+    ['quarter', ...TRIPLET_BEAT, 'quarter', 'quarter'],
+    [...TRIPLET_BEAT, 'quarter', 'quarter', 'quarter'],
+    ['quarter', 'quarter', 'quarter', ...TRIPLET_BEAT],
+    ['half', 'half'],
+    ['quarter', 'quarter', 'half'],
+    ['quarter', 'quarter', 'quarter', 'quarter'],
+    [...TRIPLET_BEAT, ...TRIPLET_BEAT, 'half'],
+    ['quarter', ...TRIPLET_BEAT, ...TRIPLET_BEAT, 'quarter'],
+    [...TRIPLET_BEAT, ...TRIPLET_BEAT, 'quarter', 'quarter'],
+  ],
+};
+
+const REST_PATTERNS: Record<number, string[][]> = {
+  2: [
+    ['quarter', 'rest-quarter'],
+    ['rest-quarter', 'quarter'],
+    ['eighth', 'rest-eighth', 'quarter'],
+    ['quarter', 'rest-eighth', 'eighth'],
+    ['rest-eighth', 'eighth', 'rest-quarter'],
+    ['eighth', 'eighth', 'rest-quarter'],
+    ['rest-quarter', 'eighth', 'eighth'],
+    ['rest-eighth', 'eighth', 'rest-eighth', 'eighth'],
+  ],
+  3: [
+    ['quarter', 'rest-quarter', 'quarter'],
+    ['half', 'rest-quarter'],
+    ['rest-quarter', 'half'],
+    ['quarter', 'rest-half'],
+    ['rest-half', 'quarter'],
+    ['quarter', 'eighth', 'rest-eighth', 'quarter'],
+    ['quarter', 'quarter', 'eighth', 'rest-eighth'],
+    ['eighth', 'rest-eighth', 'eighth', 'rest-eighth', 'quarter'],
+    ['rest-eighth', 'eighth', 'quarter', 'quarter'],
+    ['rest-quarter', 'quarter', 'quarter'],
+    ['eighth', 'eighth', 'rest-quarter', 'quarter'],
+    ['quarter', 'rest-quarter', 'eighth', 'eighth'],
+  ],
+  4: [
+    ['quarter', 'rest-quarter', 'quarter', 'rest-quarter'],
+    ['rest-quarter', 'quarter', 'rest-quarter', 'quarter'],
+    ['half', 'rest-half'],
+    ['rest-half', 'half'],
+    ['quarter', 'eighth', 'rest-eighth', 'quarter', 'quarter'],
+    ['eighth', 'rest-eighth', 'quarter', 'half'],
+    ['quarter', 'quarter', 'eighth', 'eighth', 'rest-quarter'],
+    ['rest-eighth', 'eighth', 'quarter', 'quarter', 'quarter'],
+    ['quarter', 'rest-eighth', 'eighth', 'quarter', 'quarter'],
+    ['half', 'eighth', 'rest-eighth', 'quarter'],
+    ['quarter', 'rest-quarter', 'half'],
+    ['rest-quarter', 'half', 'quarter'],
+  ],
+};
+
+const TIE_PATTERNS: Record<number, string[][]> = {
+  2: [
+    ['quarter', '~quarter'],
+    ['eighth', '~quarter', 'eighth'],
+    ['quarter', 'eighth', '~eighth'],
+    ['eighth', 'eighth', '~quarter'],
+    ['quarter', '~eighth', 'eighth'],
+  ],
+  3: [
+    ['quarter', 'eighth', '~quarter', 'eighth'],
+    ['eighth', 'eighth', '~quarter', 'quarter'],
+    ['quarter', '~quarter', 'eighth', 'eighth'],
+    ['quarter', 'eighth', '~eighth', 'quarter'],
+    ['quarter', 'quarter', '~quarter'],
+    ['eighth', '~quarter', 'quarter', 'eighth'],
+  ],
+  4: [
+    ['quarter', 'eighth', '~quarter', 'eighth', 'quarter'],
+    ['eighth', 'eighth', '~quarter', 'quarter', 'quarter'],
+    ['quarter', 'quarter', 'eighth', 'eighth', '~quarter'],
+    ['eighth', '~quarter', 'quarter', 'eighth', 'quarter'],
+    ['quarter', 'quarter', 'quarter', '~quarter'],
+    ['half', 'eighth', '~eighth', 'quarter'],
+    ['quarter', ...TRIPLET_BEAT, 'eighth', 'rest-eighth', 'quarter'],
+    ['eighth', 'rest-eighth', ...TRIPLET_BEAT, 'quarter', 'quarter'],
+    ['quarter', '~quarter', ...TRIPLET_BEAT, 'quarter'],
+  ],
+};
+
+export const RHYTHM_FEATURE_PATTERNS: Record<
+  'triplets' | 'rests' | 'ties',
+  Record<number, string[][]>
+> = {
+  triplets: TRIPLET_PATTERNS,
+  rests: REST_PATTERNS,
+  ties: TIE_PATTERNS,
+};
+
+// Curated one-bar rhythms in common meters, grouped by level. These are
+// everyday figures that learners meet in real music, not random note strings.
+export const RHYTHM_PATTERNS: Record<RhythmLevel, Record<number, string[][]>> = {
+  1: {
+    2: [['half'], ['quarter', 'quarter']],
+    3: [
+      ['half', 'quarter'],
+      ['quarter', 'half'],
+      ['quarter', 'quarter', 'quarter'],
+    ],
+    4: [
+      ['half', 'half'],
+      ['half', 'quarter', 'quarter'],
+      ['quarter', 'quarter', 'half'],
+      ['quarter', 'quarter', 'quarter', 'quarter'],
+    ],
+  },
+  2: {
+    3: [
+      ['half', 'quarter'],
+      ['quarter', 'half'],
+      ['quarter', 'quarter', 'quarter'],
+      ['eighth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'eighth', 'eighth', 'quarter'],
+      ['quarter', 'quarter', 'eighth', 'eighth'],
+    ],
+    4: [
+      ['half', 'half'],
+      ['half', 'quarter', 'quarter'],
+      ['quarter', 'quarter', 'half'],
+      ['quarter', 'quarter', 'quarter', 'quarter'],
+      ['eighth', 'eighth', 'quarter', 'quarter', 'quarter'],
+      ['quarter', 'eighth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'quarter', 'eighth', 'eighth', 'quarter'],
+      ['quarter', 'quarter', 'quarter', 'eighth', 'eighth'],
+      ['eighth', 'eighth', 'eighth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'eighth', 'eighth', 'eighth', 'eighth', 'quarter'],
+      ['quarter', 'quarter', 'eighth', 'eighth', 'eighth', 'eighth'],
+    ],
+  },
+  3: {
+    3: [
+      ['dotted-half'],
+      ['half', 'quarter'],
+      ['quarter', 'half'],
+      ['quarter', 'quarter', 'quarter'],
+      ['dotted-quarter', 'eighth', 'quarter'],
+      ['eighth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'eighth', 'eighth', 'quarter'],
+      ['quarter', 'quarter', 'eighth', 'eighth'],
+    ],
+    4: [
+      ['half', 'half'],
+      ['half', 'quarter', 'quarter'],
+      ['quarter', 'quarter', 'half'],
+      ['quarter', 'quarter', 'quarter', 'quarter'],
+      ['dotted-half', 'quarter'],
+      ['half', 'dotted-quarter', 'eighth'],
+      ['dotted-quarter', 'eighth', 'half'],
+      ['dotted-quarter', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'quarter', 'dotted-quarter', 'eighth'],
+      ['dotted-quarter', 'eighth', 'dotted-quarter', 'eighth'],
+      ['eighth', 'eighth', 'quarter', 'quarter', 'quarter'],
+      ['quarter', 'eighth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'quarter', 'eighth', 'eighth', 'quarter'],
+      ['quarter', 'quarter', 'quarter', 'eighth', 'eighth'],
+      ['eighth', 'eighth', 'eighth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'eighth', 'eighth', 'eighth', 'eighth', 'quarter'],
+    ],
+  },
+  4: {
+    4: [
+      ['quarter', 'quarter', 'quarter', 'quarter'],
+      ['half', 'half'],
+      ['half', 'quarter', 'quarter'],
+      ['quarter', 'quarter', 'half'],
+      ['eighth', 'eighth', 'quarter', 'quarter', 'quarter'],
+      ['quarter', 'eighth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'quarter', 'eighth', 'eighth', 'quarter'],
+      ['quarter', 'quarter', 'quarter', 'eighth', 'eighth'],
+      ['eighth', 'eighth', 'eighth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'eighth', 'eighth', 'eighth', 'eighth', 'quarter'],
+      ['quarter', 'quarter', 'eighth', 'eighth', 'eighth', 'eighth'],
+      ['eighth', 'sixteenth', 'sixteenth', 'eighth', 'eighth', 'quarter', 'quarter'],
+      ['sixteenth', 'sixteenth', 'eighth', 'eighth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'eighth', 'sixteenth', 'sixteenth', 'eighth', 'eighth', 'quarter'],
+      ['eighth', 'eighth', 'quarter', 'eighth', 'sixteenth', 'sixteenth', 'quarter'],
+      ['quarter', 'sixteenth', 'sixteenth', 'eighth', 'eighth', 'eighth', 'quarter'],
+      ['eighth', 'sixteenth', 'sixteenth', 'eighth', 'sixteenth', 'sixteenth', 'quarter', 'quarter'],
+      ['sixteenth', 'sixteenth', 'eighth', 'sixteenth', 'sixteenth', 'eighth', 'quarter', 'quarter'],
+      ['quarter', 'quarter', 'eighth', 'sixteenth', 'sixteenth', 'eighth', 'eighth'],
+    ],
+  },
+  5: {
+    2: TRIPLET_PATTERNS[2],
+    3: TRIPLET_PATTERNS[3],
+    4: TRIPLET_PATTERNS[4],
+  },
+  6: {
+    2: REST_PATTERNS[2],
+    3: REST_PATTERNS[3],
+    4: REST_PATTERNS[4],
+  },
+  7: {
+    2: TIE_PATTERNS[2],
+    3: TIE_PATTERNS[3],
+    4: TIE_PATTERNS[4],
+  },
+};
+
+export interface RhythmFeatureOptions {
+  triplets?: boolean;
+  rests?: boolean;
+  ties?: boolean;
 }
 
-// Build one bar from standard beat figures. Each figure starts on a beat and
-// keeps the beat visible: half notes start on beats 1 or 3 (beat 2 in 3/4),
-// dotted notes stand on a strong beat, and short notes stay inside one beat.
-function composeBar(beatsPerBar: number, level: RhythmLevel): NoteValueDef[] {
+export function getAvailableRhythmPatterns(
+  level: RhythmLevel,
+  meter: number,
+  features: RhythmFeatureOptions = {},
+): string[][] {
+  const base = RHYTHM_PATTERNS[level]?.[meter] ?? [];
+  const extras: string[][] = [];
+  if (features.triplets) extras.push(...(TRIPLET_PATTERNS[meter] ?? []));
+  if (features.rests) extras.push(...(REST_PATTERNS[meter] ?? []));
+  if (features.ties) extras.push(...(TIE_PATTERNS[meter] ?? []));
+  const seen = new Set<string>();
+  return [...base, ...extras].filter((pattern) => {
+    const signature = pattern.join(' ');
+    if (seen.has(signature)) return false;
+    seen.add(signature);
+    return true;
+  });
+}
+
+function composeRandomBar(
+  beatsPerBar: number,
+  level: RhythmLevel,
+  features: RhythmFeatureOptions = {},
+): string[] {
+  const allowDotted = level === 3;
+  const allowEighth = level >= 2;
+  const allowSixteenth = level === 4;
+  const allowTriplets = level === 5 || level === 7 || Boolean(features.triplets);
+  const allowRests = level === 6 || level === 7 || Boolean(features.rests);
+  const allowTies = level === 7 || Boolean(features.ties);
+
   for (let attempt = 0; attempt < 200; attempt += 1) {
-    const notes: NoteValueDef[] = [];
+    const notes: string[] = [];
     let ok = true;
     let beat = 0;
 
     while (beat < beatsPerBar) {
       const remaining = beatsPerBar - beat;
-      const options: NoteValueDef[][] = [[noteValue('quarter')]];
+      const options: string[][] = [['quarter']];
 
       const halfBeats = beatsPerBar === 2 ? [0] : beatsPerBar === 3 ? [0, 1] : [0, 2];
       if (remaining >= 2 && halfBeats.includes(beat)) {
-        options.push([noteValue('half')]);
+        options.push(['half']);
       }
 
-      if (level === 3) {
-        // Dotted half only at the start of the bar.
-        if (beat === 0 && remaining >= 3) options.push([noteValue('dotted-half')]);
-        // Classic dotted figure: dotted quarter then eighth, on a strong beat.
+      if (allowDotted) {
+        if (beat === 0 && remaining >= 3) options.push(['dotted-half']);
         if (beat % 2 === 0 && remaining >= 2) {
-          options.push([noteValue('dotted-quarter'), noteValue('eighth')]);
+          options.push(['dotted-quarter', 'eighth']);
         }
       }
 
-      if (level >= 2) {
-        options.push([noteValue('eighth'), noteValue('eighth')]);
+      if (allowEighth) {
+        options.push(['eighth', 'eighth']);
       }
-      if (level >= 4) {
-        options.push([noteValue('eighth'), noteValue('sixteenth'), noteValue('sixteenth')]);
-        options.push([noteValue('sixteenth'), noteValue('sixteenth'), noteValue('eighth')]);
-        options.push([
-          noteValue('sixteenth'),
-          noteValue('sixteenth'),
-          noteValue('sixteenth'),
-          noteValue('sixteenth'),
-        ]);
+      if (allowSixteenth) {
+        options.push(['eighth', 'sixteenth', 'sixteenth']);
+        options.push(['sixteenth', 'sixteenth', 'eighth']);
+        options.push(['sixteenth', 'sixteenth', 'sixteenth', 'sixteenth']);
+      }
+      if (allowTriplets) {
+        options.push([...TRIPLET_BEAT]);
+      }
+      if (allowRests) {
+        options.push(['rest-quarter']);
+        options.push(['eighth', 'rest-eighth']);
+        options.push(['rest-eighth', 'eighth']);
+        if (remaining >= 2) options.push(['rest-half']);
       }
 
       const figure = pick(options);
-      const length = figure.reduce((sum, value) => sum + value.beats, 0);
-      if (beat + length > beatsPerBar) {
+      const length = figure.reduce((sum, token) => sum + rhythmValueDef(token).beats, 0);
+      if (beat + length > beatsPerBar + 0.001) {
         ok = false;
         break;
       }
       notes.push(...figure);
-      beat += length;
+      beat = Math.round((beat + length) * 1000) / 1000;
     }
 
-    if (ok) return notes;
+    if (!ok) continue;
+    if (!notes.some((token) => !token.startsWith('rest'))) continue;
+    if (allowTies) {
+      for (let index = 0; index < notes.length - 1; index += 1) {
+        const current = notes[index];
+        const next = notes[index + 1];
+        if (
+          !current.startsWith('~') &&
+          !current.startsWith('rest') &&
+          !next.startsWith('~') &&
+          !next.startsWith('rest') &&
+          Math.random() < 0.25
+        ) {
+          notes[index + 1] = `~${next}`;
+          index += 1;
+        }
+      }
+    }
+    return notes;
   }
 
-  return Array.from({ length: beatsPerBar }, () => noteValue('quarter'));
+  return Array.from({ length: beatsPerBar }, () => 'quarter');
 }
 
-function toRhythmSteps(defs: NoteValueDef[]): RhythmStep[] {
+function composeBar(
+  beatsPerBar: number,
+  level: RhythmLevel,
+  patterns: string[][],
+  features: RhythmFeatureOptions,
+  avoid?: string[],
+): string[] {
+  // Mix familiar figures with free random bars so the player meets both.
+  if (Math.random() < 0.5) return composeRandomBar(beatsPerBar, level, features);
+
+  if (patterns.length === 0) return composeRandomBar(beatsPerBar, level, features);
+  let pattern = pick(patterns);
+  if (avoid && patterns.length > 1 && pattern.join(' ') === avoid.join(' ')) {
+    const fresh = patterns.filter((item) => item.join(' ') !== avoid.join(' '));
+    if (fresh.length > 0) pattern = pick(fresh);
+  }
+  return [...pattern];
+}
+
+export function rhythmStepsFromTokens(tokens: string[]): RhythmStep[] {
   let onset = 0;
-  return defs.map((def) => {
+  return tokens.map((token) => {
+    const def = rhythmValueDef(token);
+    const baseId = token.startsWith('~') ? token.slice(1) : token;
     const step: RhythmStep = {
-      valueId: def.id,
+      valueId: baseId,
       name: def.name,
       shortName: def.shortName,
       duration: def.duration,
       beats: def.beats,
       onset,
+      ...(def.rest ? { rest: true } : {}),
+      ...(def.triplet ? { triplet: true } : {}),
+      ...(def.tied ? { tied: true } : {}),
     };
     onset = Math.round((onset + def.beats) * 1000) / 1000;
     return step;
@@ -1148,16 +1513,43 @@ function generateRhythmQuestion(
 
   const meters =
     settings.rhythmMeter === 'auto' ? levelDef.meters : [settings.rhythmMeter as number];
+  const measures: RhythmMeasures =
+    settings.rhythmMeasures === 2 || settings.rhythmMeasures === 4 ? settings.rhythmMeasures : 1;
   let beatsPerBar = meters[0];
   let steps: RhythmStep[] = [];
-  const previousSignature = previous ? previous.steps.map((step) => step.valueId).join(' ') : '';
+  const features: RhythmFeatureOptions = {
+    triplets: settings.rhythmTriplets,
+    rests: settings.rhythmRests,
+    ties: settings.rhythmTies,
+  };
+  const stepSignature = (list: RhythmStep[]) =>
+    list.map((step) => `${step.tied ? '~' : ''}${step.valueId}`).join(' ');
+  const previousSignature = previous ? stepSignature(previous.steps) : '';
 
   for (let attempt = 0; attempt < 120; attempt += 1) {
     const meter = pick(meters);
-    const defs = composeBar(meter, levelDef.id);
-    if (defs.length < levelDef.minNotes || defs.length > levelDef.maxNotes) continue;
-    const candidate = toRhythmSteps(defs);
-    const signature = candidate.map((step) => step.valueId).join(' ');
+    const patterns = getAvailableRhythmPatterns(levelDef.id, meter, features);
+    const librarySignatures = new Set(patterns.map((pattern) => pattern.join(' ')));
+    const barTokens: string[][] = [];
+    let ok = true;
+    let previousBar: string[] | undefined;
+    for (let bar = 0; bar < measures; bar += 1) {
+      const tokens = composeBar(meter, levelDef.id, patterns, features, previousBar);
+      const isLibraryPattern = librarySignatures.has(tokens.join(' '));
+      if (
+        !isLibraryPattern &&
+        (tokens.length < levelDef.minNotes || tokens.length > levelDef.maxNotes)
+      ) {
+        ok = false;
+        break;
+      }
+      previousBar = tokens;
+      barTokens.push(tokens);
+    }
+    if (!ok) continue;
+    const candidate = rhythmStepsFromTokens(barTokens.flat());
+    if (!candidate.some((step) => !step.rest && !step.tied)) continue;
+    const signature = stepSignature(candidate);
     beatsPerBar = meter;
     steps = candidate;
     if (signature !== previousSignature) break;
@@ -1165,10 +1557,48 @@ function generateRhythmQuestion(
 
   if (steps.length === 0) {
     beatsPerBar = meters[0];
-    steps = toRhythmSteps(Array.from({ length: beatsPerBar }, () => noteValue('quarter')));
+    const fallback = Array.from({ length: measures }, () =>
+      Array.from({ length: beatsPerBar }, () => 'quarter'),
+    ).flat();
+    steps = rhythmStepsFromTokens(fallback);
   }
 
-  const description = steps.map((step) => step.shortName).join(', ');
+  if (settings.rhythmDifferentNotes) {
+    const pitches = [
+      { vexKey: 'e/4', midi: 64 },
+      { vexKey: 'f/4', midi: 65 },
+      { vexKey: 'g/4', midi: 67 },
+      { vexKey: 'a/4', midi: 69 },
+      { vexKey: 'b/4', midi: 71 },
+      { vexKey: 'c/5', midi: 72 },
+      { vexKey: 'd/5', midi: 74 },
+      { vexKey: 'e/5', midi: 76 },
+      { vexKey: 'f/5', midi: 77 },
+    ];
+    let previousMidi = -1;
+    let previousPitch: { vexKey: string; midi: number } | null = null;
+    steps = steps.map((step) => {
+      if (step.rest) return step;
+      if (step.tied && previousPitch) {
+        return { ...step, vexKey: previousPitch.vexKey, midi: previousPitch.midi };
+      }
+      const choices = pitches.filter((pitch) => pitch.midi !== previousMidi);
+      const pitch = pick(choices);
+      previousMidi = pitch.midi;
+      previousPitch = pitch;
+      return { ...step, vexKey: pitch.vexKey, midi: pitch.midi };
+    });
+  }
+
+  let description = '';
+  steps.forEach((step, index) => {
+    if (index > 0) {
+      const atBarStart = Math.abs(step.onset % beatsPerBar) < 0.001;
+      description += atBarStart ? ' | ' : ', ';
+    }
+    description += step.shortName;
+  });
+  const barsLabel = measures > 1 ? ` · ${measures} bars` : '';
 
   return {
     id,
@@ -1177,42 +1607,146 @@ function generateRhythmQuestion(
     key: getKey('C'),
     steps,
     beatsPerBar,
+    measures,
     level: levelDef.id,
     correctId: 'rhythm',
     options: [],
     feedbackText: `The rhythm is: ${description}.`,
-    metaLine: `${beatsPerBar}/4 time · Level ${levelDef.id}`,
-    directionLabel: `${beatsPerBar}/4 time`,
+    metaLine: `${beatsPerBar}/4 time · Level ${levelDef.id}${barsLabel}`,
+    directionLabel: `${beatsPerBar}/4 time${barsLabel}`,
     staffHint: 'Read the rhythm',
-    staffAria: `Music staff in ${beatsPerBar}/4 time with ${steps.length} notes to tap.`,
+    staffAria: `Music staff in ${beatsPerBar}/4 time with ${steps.length} notes to tap${
+      measures > 1 ? ` over ${measures} bars` : ''
+    }.`,
   };
+}
+
+function barRhythmName(steps: RhythmStep[], beatsPerBar: number): string | null {
+  if (steps.some((step) => step.rest || step.triplet || step.tied)) return null;
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index];
+    const next = steps[index + 1];
+    if (
+      (step.valueId === 'dotted-quarter' || step.valueId === 'dotted-half') &&
+      next &&
+      Math.abs(step.beats / next.beats - 3) < 0.01
+    ) {
+      return 'Dotted rhythm';
+    }
+  }
+
+  const isBeatStart = (step: RhythmStep) => Math.abs(step.onset % 1) < 0.001;
+  const hasGallop = steps.some((step, index) => {
+    const next = steps[index + 1];
+    const nextNext = steps[index + 2];
+    return (
+      step.valueId === 'eighth' &&
+      isBeatStart(step) &&
+      next?.valueId === 'sixteenth' &&
+      nextNext?.valueId === 'sixteenth'
+    );
+  });
+  const hasReverseGallop = steps.some((step, index) => {
+    const next = steps[index + 1];
+    const nextNext = steps[index + 2];
+    return (
+      step.valueId === 'sixteenth' &&
+      isBeatStart(step) &&
+      next?.valueId === 'sixteenth' &&
+      nextNext?.valueId === 'eighth'
+    );
+  });
+  if (hasGallop) return 'Gallop rhythm';
+  if (hasReverseGallop) return 'Reverse gallop';
+
+  if (
+    beatsPerBar === 4 &&
+    steps.length === 4 &&
+    steps.every((step) => step.valueId === 'quarter')
+  ) {
+    return 'Four-on-the-floor';
+  }
+  return null;
+}
+
+// Return the common name of a rhythm when the whole question fits it.
+export function rhythmPatternName(question: RhythmQuestion): string | null {
+  if (question.category !== 'rhythm') return null;
+  const measures = question.measures ?? 1;
+  const names: string[] = [];
+  for (let bar = 0; bar < measures; bar += 1) {
+    const barStart = bar * question.beatsPerBar;
+    const barEnd = barStart + question.beatsPerBar;
+    const barSteps = question.steps.filter(
+      (step) => step.onset >= barStart && step.onset < barEnd,
+    );
+    const name = barRhythmName(barSteps, question.beatsPerBar);
+    if (!name) return null;
+    names.push(name);
+  }
+  return names.length > 0 && names.every((name) => name === names[0]) ? names[0] : null;
+}
+
+export function rhythmNameForPattern(valueIds: string[], beatsPerBar: number): string | null {
+  return barRhythmName(rhythmStepsFromTokens(valueIds), beatsPerBar);
 }
 
 export interface RhythmTiming {
   onset: number;
   beats: number;
+  midi?: number;
 }
 
-// Where each note sounds and should be tapped, in beats. With swing, every pair
-// of eighth notes inside one beat becomes a long–short pair (2/3 + 1/3 beat).
+// Where each note sounds and should be tapped, in beats. Rests are silent and a
+// tied continuation joins the previous note. With swing, every pair of eighth
+// notes inside one beat becomes a long–short pair (2/3 + 1/3 beat).
 export function rhythmTiming(question: RhythmQuestion, swing: boolean): RhythmTiming[] {
-  const timing = question.steps.map((step) => ({ onset: step.onset, beats: step.beats }));
-  if (!swing) return timing;
+  const events: (RhythmTiming & {
+    valueId: string;
+    triplet?: boolean;
+    originalOnset: number;
+  })[] = [];
+  for (const step of question.steps) {
+    if (step.rest) continue;
+    if (step.tied) {
+      const previous = events[events.length - 1];
+      if (previous) previous.beats += step.beats;
+      continue;
+    }
+    events.push({
+      onset: step.onset,
+      beats: step.beats,
+      valueId: step.valueId,
+      triplet: step.triplet,
+      originalOnset: step.onset,
+      ...(typeof step.midi === 'number' ? { midi: step.midi } : {}),
+    });
+  }
 
-  for (let index = 1; index < question.steps.length; index += 1) {
-    const previous = question.steps[index - 1];
-    const step = question.steps[index];
-    const isEighthPair =
-      previous.valueId === 'eighth' &&
-      step.valueId === 'eighth' &&
-      Math.abs(previous.onset - Math.round(previous.onset)) < 0.001;
-    if (isEighthPair) {
-      timing[index - 1] = { onset: previous.onset, beats: 2 / 3 };
-      timing[index] = { onset: previous.onset + 2 / 3, beats: 1 / 3 };
+  if (swing) {
+    for (let index = 1; index < events.length; index += 1) {
+      const previous = events[index - 1];
+      const current = events[index];
+      const isEighthPair =
+        previous.valueId === 'eighth' &&
+        current.valueId === 'eighth' &&
+        !previous.triplet &&
+        !current.triplet &&
+        Math.abs(previous.originalOnset - Math.round(previous.originalOnset)) < 0.001 &&
+        Math.abs(current.originalOnset - previous.originalOnset - 0.5) < 0.001;
+      if (isEighthPair) {
+        previous.beats = 2 / 3;
+        current.beats = 1 / 3;
+        current.onset = previous.originalOnset + 2 / 3;
+      }
     }
   }
 
-  return timing;
+  return events.map((event) => ({
+    onset: event.onset,
+    beats: event.beats,
+    ...(typeof event.midi === 'number' ? { midi: event.midi } : {}),
+  }));
 }
 
 // Compare tapped beat positions with the expected note onsets.
@@ -1229,6 +1763,51 @@ export function evaluateRhythm(
     const tolerance = isSwungOffbeat ? RHYTHM_SWING_TOLERANCE_BEATS : RHYTHM_TOLERANCE_BEATS;
     return Math.abs(sorted[index] - note.onset) <= tolerance;
   });
+}
+
+const DETECTED_DURATIONS = [
+  { beats: 4, name: 'whole' },
+  { beats: 3, name: 'dotted half' },
+  { beats: 2, name: 'half' },
+  { beats: 1.5, name: 'dotted quarter' },
+  { beats: 1, name: 'quarter' },
+  { beats: 0.75, name: 'dotted eighth' },
+  { beats: 2 / 3, name: 'triplet quarter' },
+  { beats: 0.5, name: 'eighth' },
+  { beats: 1 / 3, name: 'triplet eighth' },
+  { beats: 0.25, name: 'sixteenth' },
+];
+
+function detectedDurationName(beats: number): string {
+  let best = DETECTED_DURATIONS[0];
+  let bestDiff = Infinity;
+  for (const option of DETECTED_DURATIONS) {
+    const diff = Math.abs(option.beats - beats);
+    if (diff < bestDiff - 1e-9) {
+      best = option;
+      bestDiff = diff;
+    }
+  }
+  return best.name;
+}
+
+// Turn the tap times into the rhythm they make, in note values.
+export function describeDetectedRhythm(tapsInBeats: number[], totalBeats: number): string {
+  if (tapsInBeats.length === 0) return 'no taps';
+  const onsets = tapsInBeats
+    .map((tap) => Math.max(0, Math.round(tap * 12) / 12))
+    .sort((a, b) => a - b);
+  if (onsets[0] <= 0.25) onsets[0] = 0;
+
+  const parts: string[] = [];
+  if (onsets[0] > 0) parts.push(`${detectedDurationName(onsets[0])} rest`);
+  for (let index = 1; index < onsets.length; index += 1) {
+    const gap = Math.max(0.25, onsets[index] - onsets[index - 1]);
+    parts.push(detectedDurationName(gap));
+  }
+  const tail = Math.max(0.25, totalBeats - onsets[onsets.length - 1]);
+  parts.push(detectedDurationName(tail));
+  return parts.join(', ');
 }
 
 function generateKeySignatureQuestion(

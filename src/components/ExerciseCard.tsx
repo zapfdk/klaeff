@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   AudioLines,
+  BookOpen,
   Check,
   ClefTreble,
   Guitar,
@@ -22,6 +23,7 @@ import {
 import { GuitarVoicingInput } from './GuitarVoicingInput';
 import { AudioInput, MidiInput } from './LiveInputs';
 import { FretboardInput, PianoInput } from './NoteInputs';
+import { RhythmReference } from './RhythmReference';
 import { RhythmTrainer } from './RhythmTrainer';
 import { Staff } from './Staff';
 
@@ -62,8 +64,11 @@ interface ExerciseCardProps {
   rhythmBpm: number;
   rhythmClick: boolean;
   rhythmSwing: boolean;
+  rhythmTriplets: boolean;
+  rhythmRests: boolean;
+  rhythmTies: boolean;
   onAnswer: (choiceId: string) => void;
-  onRhythmResult: (correct: boolean) => void;
+  onRhythmResult: (correct: boolean, detected: string) => void;
   onRhythmRetry: () => void;
   onNext: () => void;
   onSkip: () => void;
@@ -117,6 +122,9 @@ export function ExerciseCard({
   rhythmBpm,
   rhythmClick,
   rhythmSwing,
+  rhythmTriplets,
+  rhythmRests,
+  rhythmTies,
   onAnswer,
   onRhythmResult,
   onRhythmRetry,
@@ -126,6 +134,7 @@ export function ExerciseCard({
 }: ExerciseCardProps) {
   const meta = categoryInfo(question.category);
   const [chordText, setChordText] = useState('');
+  const [showCommonRhythms, setShowCommonRhythms] = useState(false);
   const chordInputRef = useRef<HTMLInputElement>(null);
 
   // After a correct typed chord, put the cursor back in the box for the next one.
@@ -216,6 +225,9 @@ export function ExerciseCard({
                 {question.beatsPerBar}/4 time
               </span>
               <span className="meta-chip">Level {question.level}</span>
+              {(question.measures ?? 1) > 1 && (
+                <span className="meta-chip">{question.measures} bars</span>
+              )}
             </>
           )}
           {question.category === 'key-signatures' && (
@@ -229,6 +241,18 @@ export function ExerciseCard({
                 Treble clef
               </span>
             </>
+          )}
+          {question.category === 'rhythm' && (
+            <button
+              type="button"
+              className={`ghost-button rhythm-common-button ${showCommonRhythms ? 'is-active' : ''}`}
+              onClick={() => setShowCommonRhythms((open) => !open)}
+              aria-expanded={showCommonRhythms}
+              aria-controls="rhythm-reference-panel"
+            >
+              <BookOpen size={15} aria-hidden="true" />
+              Common rhythms
+            </button>
           )}
           <button type="button" className="ghost-button" onClick={onSkip}>
             <RefreshCw size={15} aria-hidden="true" />
@@ -276,6 +300,17 @@ export function ExerciseCard({
           </div>
         )}
       </div>
+
+      {question.category === 'rhythm' && showCommonRhythms && (
+        <RhythmReference
+          id="rhythm-reference-panel"
+          level={question.level}
+          beatsPerBar={question.beatsPerBar}
+          triplets={rhythmTriplets}
+          rests={rhythmRests}
+          ties={rhythmTies}
+        />
+      )}
 
       {question.category === 'rhythm' ? (
         <RhythmTrainer
