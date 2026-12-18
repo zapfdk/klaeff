@@ -19,6 +19,7 @@ import {
   type IntervalDef,
   type IntervalId,
   type KeyDef,
+  type Letter,
   type Note,
   type RhythmLevel,
   type RhythmMeter,
@@ -125,7 +126,7 @@ export const CATEGORIES: CategoryInfo[] = [
     id: 'note-reading',
     label: 'Note reading',
     title: 'Note reading',
-    intro: 'Read the note on the staff, then choose its name.',
+    intro: 'Read the note on the staff, including any sharp or flat sign, then choose its name.',
     eyebrow: 'Note',
     heading: 'Name that note',
     tip: 'Use the clef and the key signature first. Then find the line or space of the note.',
@@ -445,6 +446,57 @@ function accidentalWord(accidental: number): string {
   return 'natural';
 }
 
+// Note reading uses all twelve notes of the octave, spelled to fit the key.
+// Sharp keys and C major use sharps; flat keys use flats. In flat keys B natural
+// is left out, so the "b" key can start a flat without ambiguity.
+type ReadingStep = { letter: Letter; accidental: number };
+
+const SHARP_READING_NOTES: ReadingStep[] = [
+  { letter: 'C', accidental: 0 },
+  { letter: 'C', accidental: 1 },
+  { letter: 'D', accidental: 0 },
+  { letter: 'D', accidental: 1 },
+  { letter: 'E', accidental: 0 },
+  { letter: 'F', accidental: 0 },
+  { letter: 'F', accidental: 1 },
+  { letter: 'G', accidental: 0 },
+  { letter: 'G', accidental: 1 },
+  { letter: 'A', accidental: 0 },
+  { letter: 'A', accidental: 1 },
+  { letter: 'B', accidental: 0 },
+];
+
+const FLAT_READING_NOTES: ReadingStep[] = [
+  { letter: 'C', accidental: 0 },
+  { letter: 'D', accidental: -1 },
+  { letter: 'D', accidental: 0 },
+  { letter: 'E', accidental: -1 },
+  { letter: 'E', accidental: 0 },
+  { letter: 'F', accidental: 0 },
+  { letter: 'G', accidental: -1 },
+  { letter: 'G', accidental: 0 },
+  { letter: 'A', accidental: -1 },
+  { letter: 'A', accidental: 0 },
+  { letter: 'B', accidental: -1 },
+];
+
+function readingStepsForKey(key: KeyDef): ReadingStep[] {
+  const hasFlats = key.degrees.some((degree) => degree.accidental < 0);
+  return hasFlats ? FLAT_READING_NOTES : SHARP_READING_NOTES;
+}
+
+function readingNotes(key: KeyDef, lowMidi: number, highMidi: number): Note[] {
+  const steps = readingStepsForKey(key);
+  const notes: Note[] = [];
+  for (let octave = 1; octave <= 6; octave += 1) {
+    for (const step of steps) {
+      const note = makeNote(LETTER_INDEX[step.letter], step.accidental, octave);
+      if (note.midi >= lowMidi && note.midi <= highMidi) notes.push(note);
+    }
+  }
+  return notes.sort((a, b) => a.midi - b.midi);
+}
+
 function generateNoteQuestion(
   settings: Settings,
   previous: NoteQuestion | null,
@@ -453,15 +505,15 @@ function generateNoteQuestion(
   const key = pickKey(settings, previous);
   const clef = pickClef(settings, previous);
 
-  let candidates = notesInKey(
+  let candidates = readingNotes(
     key,
     rangeFor(clef, settings.staffOnly).low,
     rangeFor(clef, settings.staffOnly).high,
   );
   if (candidates.length === 0) {
-    candidates = notesInKey(key, rangeFor(clef, false).low, rangeFor(clef, false).high);
+    candidates = readingNotes(key, rangeFor(clef, false).low, rangeFor(clef, false).high);
   }
-  if (candidates.length === 0) candidates = notesInKey(key, 0, 127);
+  if (candidates.length === 0) candidates = readingNotes(key, 0, 127);
 
   let note = pick(candidates);
   if (previous && candidates.length > 1) {
@@ -470,19 +522,30 @@ function generateNoteQuestion(
   }
 
   const correct = note.name;
-  // Every note name of the key is a possible answer, in note order C to B.
-  const names = LETTERS.map(
-    (letter) => `${letter}${accidentalSymbol(key.keyAccidentals[letter])}`,
+  // Every note name used by the exercise is a possible answer, in note order C to B.
+  const names = readingStepsForKey(key).map(
+    (step) => `${step.letter}${accidentalSymbol(step.accidental)}`,
   );
   const options: Choice[] = names.map((name) => ({ id: name, label: name }));
 
   const keyAccidental = key.keyAccidentals[note.letter];
-  const feedbackText =
-    keyAccidental === 0
-      ? `That note is ${note.display}.`
-      : `That note is ${note.display}. In ${key.name}, ${note.letter} is ${accidentalWord(
-          keyAccidental,
-        )}.`;
+  let feedbackText: string;
+  if (note.accidental === keyAccidental) {
+    feedbackText =
+      keyAccidental === 0
+        ? `That note is ${note.display}.`
+        : `That note is ${note.display}. In ${key.name}, ${note.letter} is ${accidentalWord(
+            keyAccidental,
+          )}.`;
+  } else if (note.accidental === 0) {
+    feedbackText = `That note is ${note.display}. The natural sign cancels the ${note.letter}${accidentalSymbol(
+      keyAccidental,
+    )} in the key signature.`;
+  } else {
+    feedbackText = `That note is ${note.display}. The ${accidentalWord(
+      note.accidental,
+    )} sign ${note.accidental > 0 ? 'raises' : 'lowers'} ${note.letter}.`;
+  }
   const clefName = CLEFS[clef].name.toLowerCase();
 
   return {

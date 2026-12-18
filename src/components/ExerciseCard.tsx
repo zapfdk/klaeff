@@ -21,6 +21,7 @@ interface ExerciseCardProps {
   question: Question;
   selected: string | null;
   status: AnswerStatus;
+  typedPrefix?: 'b' | '#' | null;
   soundOn: boolean;
   rhythmBpm: number;
   rhythmClick: boolean;
@@ -58,6 +59,7 @@ export function ExerciseCard({
   question,
   selected,
   status,
+  typedPrefix = null,
   soundOn,
   rhythmBpm,
   rhythmClick,
@@ -183,7 +185,9 @@ export function ExerciseCard({
           <span>
             {answered
               ? 'Answer locked'
-              : `${question.options.length} option${question.options.length === 1 ? '' : 's'}`}
+              : typedPrefix
+                ? `Typing ${typedPrefix === 'b' ? '♭' : '♯'}…`
+                : `${question.options.length} option${question.options.length === 1 ? '' : 's'}`}
           </span>
         </div>
 
@@ -233,6 +237,21 @@ export function ExerciseCard({
             );
           })}
         </div>
+
+        {question.category === 'note-reading' && (
+          <p className="keyboard-hint">
+            Type the note name to answer. For accidentals, type the sign first:{' '}
+            <kbd>b</kbd> <kbd>B</kbd> for B♭ and <kbd>#</kbd> <kbd>F</kbd> for F♯.
+          </p>
+        )}
+
+        {question.category === 'key-signatures' && (
+          <p className="keyboard-hint">
+            Type the key name to answer: <kbd>C</kbd> for C major, <kbd>#</kbd>{' '}
+            <kbd>F</kbd> for F♯ major, <kbd>b</kbd> <kbd>B</kbd> for B♭ major. For B
+            major, press <kbd>b</kbd> and wait, or press Enter.
+          </p>
+        )}
       </div>
       )}
 

@@ -759,6 +759,18 @@ kbd {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
+.keyboard-hint {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.keyboard-hint kbd {
+  margin: 0 1px;
+  font-size: 11px;
+}
+
 .option-button {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

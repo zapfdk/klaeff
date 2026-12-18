@@ -150,6 +150,7 @@ export default function App() {
   const [question, setQuestion] = useState<Question>(() => generateQuestion(loadSettings()));
   const [selected, setSelected] = useState<string | null>(null);
   const [status, setStatus] = useState<AnswerStatus>('idle');
+  const [typedPrefix, setTypedPrefix] = useState<'b' | '#' | null>(null);
   const [stats, setStats] = useState({ answered: 0, correct: 0, streak: 0 });
   const [bestStreak, setBestStreak] = useState<number>(() => loadBestStreak());
   const [soundOn, setSoundOn] = useState(true);
@@ -159,6 +160,7 @@ export default function App() {
 
   const answerLock = useRef(false);
   const lastAutoPlayedQuestion = useRef<number | null>(null);
+  const prefixTimer = useRef<number | null>(null);
 
   const meta = categoryInfo(settings.category);
 
@@ -231,8 +233,17 @@ export default function App() {
     setPoolNotice({ id: Date.now(), message });
   }
 
+  function clearPrefixTimer() {
+    if (prefixTimer.current !== null) {
+      window.clearTimeout(prefixTimer.current);
+      prefixTimer.current = null;
+    }
+  }
+
   function resetAnswerState() {
     answerLock.current = false;
+    clearPrefixTimer();
+    setTypedPrefix(null);
     setSelected(null);
     setStatus('idle');
   }
@@ -252,6 +263,8 @@ export default function App() {
   function handleAnswer(choiceId: string) {
     if (answerLock.current || status !== 'idle') return;
     answerLock.current = true;
+    clearPrefixTimer();
+    setTypedPrefix(null);
     setSelected(choiceId);
 
     const correct = choiceId === question.correctId;
@@ -419,6 +432,111 @@ export default function App() {
     showToast('Session stats reset.');
   }
 
+  function optionForTyped(typed: string): string | null {
+    const lower = typed.toLowerCase();
+    // Typed accidentals come first ("#f", "bb"); option names put them last ("f#", "bb").
+    const normalized = lower.length === 2 ? `${lower[1]}${lower[0]}` : lower;
+    const option = question.options.find(
+      (choice) =>
+        choice.id.replace('♯', '#').replace('♭', 'b').toLowerCase() === normalized,
+    );
+    return option ? option.id : null;
+  }
+
+  function handleNoteKey(letter: string, sharp: boolean) {
+    if (question.category !== 'note-reading' || status !== 'idle') return;
+
+    const hasFlats = question.options.some((choice) => choice.id.includes('♭'));
+    const hasSharps = question.options.some((choice) => choice.id.includes('♯'));
+
+    if (sharp) {
+      if (hasSharps) {
+        setTypedPrefix('#');
+      } else {
+        setTypedPrefix(null);
+        showToast('This key has no sharps.');
+      }
+      return;
+    }
+
+    // "b" starts a flat when the key has flats. Otherwise it is the note B.
+    if (letter === 'b' && hasFlats && typedPrefix === null) {
+      setTypedPrefix('b');
+      return;
+    }
+
+    if (typedPrefix) {
+      const match = optionForTyped(`${typedPrefix}${letter}`);
+      setTypedPrefix(null);
+      if (match) {
+        handleAnswer(match);
+      } else {
+        const symbol = typedPrefix === 'b' ? '♭' : '♯';
+        showToast(`${letter.toUpperCase()}${symbol} is not an option here.`);
+      }
+      return;
+    }
+
+    const match = optionForTyped(letter);
+    if (match) {
+      handleAnswer(match);
+      return;
+    }
+
+    // The key signature alters this letter. Tell the learner how to type it.
+    const altered = question.options.find(
+      (choice) => choice.id[0].toLowerCase() === letter,
+    );
+    if (altered) {
+      const isFlat = altered.id.includes('♭');
+      const symbol = isFlat ? '♭' : '♯';
+      const prefix = isFlat ? 'b' : '#';
+      showToast(
+        `In ${question.key.name}, ${letter.toUpperCase()} is ${letter.toUpperCase()}${symbol}. Type ${prefix}${letter.toUpperCase()}.`,
+      );
+    }
+  }
+
+  function handleKeySignatureKey(letter: string, sharp: boolean) {
+    if (question.category !== 'key-signatures' || status !== 'idle') return;
+
+    if (sharp) {
+      clearPrefixTimer();
+      setTypedPrefix('#');
+      return;
+    }
+
+    // "b" starts a flat key name. Alone it becomes B major after a short pause.
+    if (letter === 'b' && typedPrefix === null) {
+      clearPrefixTimer();
+      setTypedPrefix('b');
+      prefixTimer.current = window.setTimeout(() => {
+        prefixTimer.current = null;
+        setTypedPrefix(null);
+        handleAnswer('B');
+      }, 800);
+      return;
+    }
+
+    clearPrefixTimer();
+
+    if (typedPrefix) {
+      const match = optionForTyped(`${typedPrefix}${letter}`);
+      setTypedPrefix(null);
+      if (match) {
+        handleAnswer(match);
+      } else {
+        const symbol = typedPrefix === 'b' ? '♭' : '♯';
+        showToast(`${letter.toUpperCase()}${symbol} major is not one of the answers.`);
+      }
+      return;
+    }
+
+    const match = optionForTyped(letter);
+    setTypedPrefix(null);
+    if (match) handleAnswer(match);
+  }
+
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -432,6 +550,41 @@ export default function App() {
         target?.isContentEditable
       ) {
         return;
+      }
+
+      if (question.category === 'note-reading' && status === 'idle') {
+        const lower = event.key.toLowerCase();
+        if (event.key === '#') {
+          event.preventDefault();
+          handleNoteKey('', true);
+          return;
+        }
+        if (/^[a-g]$/.test(lower)) {
+          event.preventDefault();
+          handleNoteKey(lower, false);
+          return;
+        }
+      }
+
+      if (question.category === 'key-signatures' && status === 'idle') {
+        const lower = event.key.toLowerCase();
+        if (event.key === '#') {
+          event.preventDefault();
+          handleKeySignatureKey('', true);
+          return;
+        }
+        if (/^[a-g]$/.test(lower)) {
+          event.preventDefault();
+          handleKeySignatureKey(lower, false);
+          return;
+        }
+        if (event.key === 'Enter' && typedPrefix === 'b') {
+          event.preventDefault();
+          clearPrefixTimer();
+          setTypedPrefix(null);
+          handleAnswer('B');
+          return;
+        }
       }
 
       if (status === 'idle' && /^[1-9]$/.test(event.key)) {
@@ -539,6 +692,7 @@ export default function App() {
                 question={question}
                 selected={selected}
                 status={status}
+                typedPrefix={typedPrefix}
                 soundOn={soundOn}
                 rhythmBpm={settings.rhythmBpm}
                 rhythmClick={settings.rhythmClick}
