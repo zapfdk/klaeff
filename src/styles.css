@@ -631,6 +631,26 @@ select:focus-visible {
   border-color: var(--line);
 }
 
+.weak-spot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.weak-spot-chip {
+  padding: 4px 9px;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
 .staff-card {
   position: relative;
   padding: 14px 14px 16px;
@@ -1441,6 +1461,14 @@ kbd {
 
 .segmented.cols-5 {
   grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.segmented.cols-6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.ledger-setting {
+  margin-bottom: 12px;
 }
 
 .segmented button {

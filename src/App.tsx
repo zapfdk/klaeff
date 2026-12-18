@@ -22,6 +22,7 @@ import {
   generateQuestion,
   generateQuestionFocused,
   hasAudio,
+  weakSpotLabel,
   type Question,
 } from './music/exercises';
 import {
@@ -30,6 +31,7 @@ import {
   DEFAULT_SETTINGS,
   INTERVALS,
   KEYS,
+  MAX_LEDGER_LINES,
   MIN_INTERVALS,
   PRESETS,
   keysForFlavor,
@@ -141,7 +143,7 @@ function loadSettings(): Settings {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) return freshDefaultSettings();
 
-    const parsed = JSON.parse(raw) as Partial<Settings>;
+    const parsed = JSON.parse(raw) as Partial<Settings> & { staffOnly?: boolean };
     const category: CategoryId =
       typeof parsed.category === 'string' && CATEGORIES.some((item) => item.id === parsed.category)
         ? (parsed.category as CategoryId)
@@ -196,7 +198,17 @@ function loadSettings(): Settings {
       clef,
       intervals: safeIntervals,
       direction,
-      staffOnly: typeof parsed.staffOnly === 'boolean' ? parsed.staffOnly : DEFAULT_SETTINGS.staffOnly,
+      maxLedgerLines:
+        typeof parsed.maxLedgerLines === 'number' &&
+        Number.isInteger(parsed.maxLedgerLines) &&
+        parsed.maxLedgerLines >= 0 &&
+        parsed.maxLedgerLines <= MAX_LEDGER_LINES
+          ? parsed.maxLedgerLines
+          : typeof parsed.staffOnly === 'boolean'
+            ? parsed.staffOnly
+              ? 0
+              : 2
+            : DEFAULT_SETTINGS.maxLedgerLines,
       noteAccidentals:
         typeof parsed.noteAccidentals === 'boolean'
           ? parsed.noteAccidentals
@@ -519,9 +531,9 @@ export default function App() {
     applySettings({ direction });
   }
 
-  function handleStaffOnlyChange(value: boolean) {
-    if (value === settings.staffOnly) return;
-    applySettings({ staffOnly: value });
+  function handleMaxLedgerLinesChange(value: number) {
+    if (value === settings.maxLedgerLines) return;
+    applySettings({ maxLedgerLines: value });
   }
 
   function handleNoteAccidentalsChange(value: boolean) {
@@ -995,6 +1007,7 @@ export default function App() {
                 bestStreak: stats.bestStreak,
                 missedCount: stats.missed.length,
               }}
+              missedLabels={stats.missed.map((id) => weakSpotLabel(settings.category, id))}
               onKeyModeChange={handleKeyModeChange}
               onFixedKeyChange={handleFixedKeyChange}
               onKeyFlavorChange={handleKeyFlavorChange}
@@ -1003,7 +1016,7 @@ export default function App() {
               onPresetChange={handlePresetChange}
               onToggleInterval={handleToggleInterval}
               onDirectionChange={handleDirectionChange}
-              onStaffOnlyChange={handleStaffOnlyChange}
+                              onMaxLedgerLinesChange={handleMaxLedgerLinesChange}
               onNoteAccidentalsChange={handleNoteAccidentalsChange}
               onAutoPlayChange={handleAutoPlayChange}
               onRhythmLevelChange={handleRhythmLevelChange}

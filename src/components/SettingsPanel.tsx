@@ -13,6 +13,7 @@ import {
   INTERVALS,
   INTERVAL_ORDER,
   KEYS,
+  LEDGER_LINE_OPTIONS,
   MIN_INTERVALS,
   PRESETS,
   PRESET_LABELS,
@@ -35,6 +36,7 @@ interface SettingsPanelProps {
   settings: Settings;
   poolNotice: string | null;
   progress: { answered: number; correct: number; bestStreak: number; missedCount: number };
+  missedLabels: string[];
   onKeyModeChange: (mode: KeyMode) => void;
   onFixedKeyChange: (id: string) => void;
   onKeyFlavorChange: (flavor: KeyFlavor) => void;
@@ -43,7 +45,7 @@ interface SettingsPanelProps {
   onPresetChange: (preset: IntervalPresetId) => void;
   onToggleInterval: (id: IntervalId) => void;
   onDirectionChange: (direction: Direction) => void;
-  onStaffOnlyChange: (value: boolean) => void;
+  onMaxLedgerLinesChange: (lines: number) => void;
   onNoteAccidentalsChange: (value: boolean) => void;
   onAutoPlayChange: (value: boolean) => void;
   onRhythmLevelChange: (level: RhythmLevel) => void;
@@ -74,6 +76,7 @@ export function SettingsPanel({
   settings,
   poolNotice,
   progress,
+  missedLabels,
   onKeyModeChange,
   onFixedKeyChange,
   onKeyFlavorChange,
@@ -82,7 +85,7 @@ export function SettingsPanel({
   onPresetChange,
   onToggleInterval,
   onDirectionChange,
-  onStaffOnlyChange,
+  onMaxLedgerLinesChange,
   onNoteAccidentalsChange,
   onAutoPlayChange,
   onRhythmLevelChange,
@@ -488,6 +491,46 @@ export function SettingsPanel({
             <span className="setting-label">Reading options</span>
           </div>
 
+          {usesKeyAndClef && (
+            <div className="ledger-setting">
+              <div className="setting-label-row">
+                <span className="setting-label">Ledger lines</span>
+                <span>
+                  {settings.maxLedgerLines === 0
+                    ? 'Staff only'
+                    : `${settings.maxLedgerLines} allowed above and below`}
+                </span>
+              </div>
+
+              <div className="segmented cols-6" role="group" aria-label="Allowed ledger lines">
+                {LEDGER_LINE_OPTIONS.map((lines) => (
+                  <button
+                    key={lines}
+                    type="button"
+                    className={settings.maxLedgerLines === lines ? 'is-active' : ''}
+                    onClick={() => onMaxLedgerLinesChange(lines)}
+                    aria-pressed={settings.maxLedgerLines === lines}
+                    title={
+                      lines === 0
+                        ? 'No ledger lines: notes stay inside the staff'
+                        : `Up to ${lines} ledger line${lines === 1 ? '' : 's'} above and below the staff`
+                    }
+                  >
+                    {lines}
+                  </button>
+                ))}
+              </div>
+
+              <p className="setting-help">
+                {settings.maxLedgerLines === 0
+                  ? 'Notes stay inside the five staff lines.'
+                  : `More lines allow a wider note range. Notes may go up to ${settings.maxLedgerLines} ledger line${
+                      settings.maxLedgerLines === 1 ? '' : 's'
+                    } above and below the staff.`}
+              </p>
+            </div>
+          )}
+
           <div className="toggle-list">
             {category === 'note-reading' && (
               <div className="toggle-row">
@@ -502,25 +545,6 @@ export function SettingsPanel({
                   aria-label="Accidentals"
                   className={`switch ${settings.noteAccidentals ? 'is-on' : ''}`}
                   onClick={() => onNoteAccidentalsChange(!settings.noteAccidentals)}
-                >
-                  <span />
-                </button>
-              </div>
-            )}
-
-            {usesKeyAndClef && (
-              <div className="toggle-row">
-                <div>
-                  <p className="toggle-title">Staff only</p>
-                  <p className="toggle-desc">Keep all notes inside the staff.</p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.staffOnly}
-                  aria-label="Staff only"
-                  className={`switch ${settings.staffOnly ? 'is-on' : ''}`}
-                  onClick={() => onStaffOnlyChange(!settings.staffOnly)}
                 >
                   <span />
                 </button>
@@ -570,9 +594,18 @@ export function SettingsPanel({
                 : 'Missed answers come back more often until you get them right.'}
             </p>
             {progress.missedCount > 0 && (
-              <button type="button" className="ghost-button" onClick={onClearMissed}>
-                Clear weak spots
-              </button>
+              <>
+                <ul className="weak-spot-list" aria-label="Weak spots to review">
+                  {missedLabels.map((label, index) => (
+                    <li key={`${label}-${index}`} className="weak-spot-chip">
+                      {label}
+                    </li>
+                  ))}
+                </ul>
+                <button type="button" className="ghost-button" onClick={onClearMissed}>
+                  Clear weak spots
+                </button>
+              </>
             )}
           </>
         )}

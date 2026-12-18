@@ -1,15 +1,18 @@
 import {
+  ALL_KEYS,
   CLEFS,
   CLEF_IDS,
   INTERVALS,
   KEYS,
   LETTERS,
   LETTER_INDEX,
+  MAX_LEDGER_LINES,
   MINOR_KEYS,
   PRESETS,
   accidentalSymbol,
   getKey,
   keysForFlavor,
+  ledgerRange,
   makeNote,
   notesInKey,
   normalizeIntervals,
@@ -298,11 +301,8 @@ function withArticle(name: string): string {
   return `${article} ${lower}`;
 }
 
-function rangeFor(clef: ClefId, staffOnly: boolean): { low: number; high: number } {
-  const config = CLEFS[clef];
-  return staffOnly
-    ? { low: config.bottomMidi, high: config.topMidi }
-    : { low: config.ledgerLowMidi, high: config.ledgerHighMidi };
+function rangeFor(clef: ClefId, maxLedgerLines: number): { low: number; high: number } {
+  return ledgerRange(clef, maxLedgerLines);
 }
 
 function pickKey(settings: Settings, previous: Question | null, flavor: KeyFlavor = 'major'): KeyDef {
@@ -368,14 +368,14 @@ function generateIntervalQuestion(
   const key = pickKey(settings, previous);
   const clef = pickClef(settings, previous);
 
-  // With "Staff only" on, prefer intervals that fit inside the five lines for this
-  // key and clef. Some extreme keys cannot fit every interval without ledger lines.
-  const staffSafePool = settings.staffOnly
-    ? pool.filter(
-        (item) => lowerNoteCandidates(key, INTERVALS[item], rangeFor(clef, true)).length > 0,
-      )
-    : pool;
-  const usablePool = staffSafePool.length > 0 ? staffSafePool : pool;
+  // Prefer intervals that fit the allowed ledger lines for this key and clef.
+  // Some extreme keys cannot fit every interval without more ledger lines.
+  const safePool = pool.filter(
+    (item) =>
+      lowerNoteCandidates(key, INTERVALS[item], rangeFor(clef, settings.maxLedgerLines)).length >
+      0,
+  );
+  const usablePool = safePool.length > 0 ? safePool : pool;
 
   let intervalId = pick(usablePool);
   if (usablePool.length > 1 && previous) {
@@ -389,9 +389,13 @@ function generateIntervalQuestion(
   const direction: AnswerDirection =
     settings.direction === 'mixed' ? pick(['up', 'down'] as const) : settings.direction;
 
-  let candidates = lowerNoteCandidates(key, INTERVALS[intervalId], rangeFor(clef, settings.staffOnly));
+  let candidates = lowerNoteCandidates(
+    key,
+    INTERVALS[intervalId],
+    rangeFor(clef, settings.maxLedgerLines),
+  );
   if (candidates.length === 0) {
-    candidates = lowerNoteCandidates(key, INTERVALS[intervalId], rangeFor(clef, false));
+    candidates = lowerNoteCandidates(key, INTERVALS[intervalId], rangeFor(clef, MAX_LEDGER_LINES));
   }
   if (candidates.length === 0) candidates = notesInKey(key, 0, 127);
 
@@ -526,11 +530,12 @@ function generateNoteQuestion(
   const collect = (low: number, high: number) =>
     settings.noteAccidentals ? readingNotes(key, low, high) : notesInKey(key, low, high);
   let candidates = collect(
-    rangeFor(clef, settings.staffOnly).low,
-    rangeFor(clef, settings.staffOnly).high,
+    rangeFor(clef, settings.maxLedgerLines).low,
+    rangeFor(clef, settings.maxLedgerLines).high,
   );
   if (candidates.length === 0) {
-    candidates = collect(rangeFor(clef, false).low, rangeFor(clef, false).high);
+    const wide = rangeFor(clef, MAX_LEDGER_LINES);
+    candidates = collect(wide.low, wide.high);
   }
   if (candidates.length === 0) candidates = collect(0, 127);
 
@@ -604,7 +609,7 @@ function generateChordQuestion(
   const collect = (range: { low: number; high: number }) => {
     const found: { degree: number; notes: [Note, Note, Note] }[] = [];
     for (let degree = 0; degree < 7; degree += 1) {
-      for (let octave = 2; octave <= 5; octave += 1) {
+      for (let octave = 1; octave <= 6; octave += 1) {
         const notes = triadFor(key, degree, octave);
         if (notes.every((note) => note.midi >= range.low && note.midi <= range.high)) {
           found.push({ degree, notes });
@@ -614,8 +619,8 @@ function generateChordQuestion(
     return found;
   };
 
-  let candidates = collect(rangeFor(clef, settings.staffOnly));
-  if (candidates.length === 0) candidates = collect(rangeFor(clef, false));
+  let candidates = collect(rangeFor(clef, settings.maxLedgerLines));
+  if (candidates.length === 0) candidates = collect(rangeFor(clef, MAX_LEDGER_LINES));
   if (candidates.length === 0) candidates = [{ degree: 0, notes: triadFor(key, 0, 4) }];
 
   let chosen = pick(candidates);
@@ -879,6 +884,26 @@ export function generateQuestion(settings: Settings, previous?: Question | null)
       return generateKeySignatureQuestion(settings, prev as KeySignatureQuestion | null, id);
     default:
       return generateIntervalQuestion(settings, prev as IntervalQuestion | null, id);
+  }
+}
+
+// Readable name for a missed answer id, for the weak spots list.
+export function weakSpotLabel(category: CategoryId, id: string): string {
+  switch (category) {
+    case 'intervals': {
+      const interval = INTERVALS[id as IntervalId];
+      return interval ? `${interval.short} · ${interval.name}` : id;
+    }
+    case 'chords': {
+      const triad = TRIAD_TYPES.find((type) => type.id === id);
+      return triad ? triad.label : id;
+    }
+    case 'key-signatures': {
+      const key = ALL_KEYS.find((item) => item.id === id);
+      return key ? key.name : id;
+    }
+    default:
+      return id;
   }
 }
 

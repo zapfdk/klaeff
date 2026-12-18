@@ -9,6 +9,7 @@ import {
   accidentalSymbol,
   getKey,
   keysForFlavor,
+  ledgerRange,
   makeNote,
   notesInKey,
   transposeByInterval,
@@ -20,6 +21,7 @@ import {
   generateQuestion,
   generateQuestionFocused,
   rhythmTiming,
+  weakSpotLabel,
   type ChordQuestion,
   type KeySignatureQuestion,
   type NoteQuestion,
@@ -364,6 +366,39 @@ describe('rhythm', () => {
   });
 });
 
+describe('ledger line range', () => {
+  it('widens the range by two letter steps per ledger line', () => {
+    expect(ledgerRange('treble', 0)).toEqual({ low: 64, high: 77 });
+    expect(ledgerRange('treble', 1)).toEqual({ low: 60, high: 81 });
+    expect(ledgerRange('treble', 2)).toEqual({ low: 57, high: 84 });
+    expect(ledgerRange('treble', 5)).toEqual({ low: 47, high: 95 });
+    expect(ledgerRange('bass', 0)).toEqual({ low: 43, high: 57 });
+    expect(ledgerRange('bass', 2)).toEqual({ low: 36, high: 64 });
+    expect(ledgerRange('alto', 1)).toEqual({ low: 50, high: 71 });
+  });
+
+  it('keeps notes inside the allowed range for each clef', () => {
+    for (const clef of ['treble', 'bass', 'alto', 'tenor'] as const) {
+      for (const lines of [0, 1, 2, 4]) {
+        const range = ledgerRange(clef, lines);
+        const config = settings({
+          category: 'note-reading',
+          clef,
+          fixedKey: 'C',
+          keyMode: 'fixed',
+          maxLedgerLines: lines,
+          noteAccidentals: true,
+        });
+        for (let i = 0; i < 60; i += 1) {
+          const question = generateQuestion(config) as NoteQuestion;
+          expect(question.note.midi).toBeGreaterThanOrEqual(range.low);
+          expect(question.note.midi).toBeLessThanOrEqual(range.high);
+        }
+      }
+    }
+  });
+});
+
 describe('weak spots', () => {
   it('offers missed answers more often', () => {
     const config = settings({ category: 'key-signatures', keyFlavor: 'major' });
@@ -380,5 +415,12 @@ describe('weak spots', () => {
     const config = settings({ category: 'rhythm' });
     const question: Question = generateQuestionFocused(config, null, ['G']);
     expect(question.category).toBe('rhythm');
+  });
+
+  it('gives missed answers a readable name', () => {
+    expect(weakSpotLabel('intervals', 'm3')).toBe('m3 · Minor 3rd');
+    expect(weakSpotLabel('note-reading', 'F♯')).toBe('F♯');
+    expect(weakSpotLabel('chords', 'major')).toBe('Major triad');
+    expect(weakSpotLabel('key-signatures', 'Am')).toBe('A minor');
   });
 });

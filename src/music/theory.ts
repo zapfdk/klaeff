@@ -34,7 +34,8 @@ export interface Settings {
   clef: ClefSetting;
   intervals: IntervalId[];
   direction: Direction;
-  staffOnly: boolean;
+  // How many ledger lines are allowed above and below the staff. 0 keeps notes on the staff.
+  maxLedgerLines: number;
   noteAccidentals: boolean;
   noteInput: NoteInputMode;
   autoPlay: boolean;
@@ -107,8 +108,6 @@ export const CLEFS: Record<
     symbol: string;
     bottomMidi: number;
     topMidi: number;
-    ledgerLowMidi: number;
-    ledgerHighMidi: number;
   }
 > = {
   treble: {
@@ -117,8 +116,6 @@ export const CLEFS: Record<
     symbol: '𝄞',
     bottomMidi: 64,
     topMidi: 77,
-    ledgerLowMidi: 60,
-    ledgerHighMidi: 84,
   },
   bass: {
     id: 'bass',
@@ -126,8 +123,6 @@ export const CLEFS: Record<
     symbol: '𝄢',
     bottomMidi: 43,
     topMidi: 57,
-    ledgerLowMidi: 36,
-    ledgerHighMidi: 60,
   },
   alto: {
     id: 'alto',
@@ -135,8 +130,6 @@ export const CLEFS: Record<
     symbol: '𝄡',
     bottomMidi: 53,
     topMidi: 67,
-    ledgerLowMidi: 48,
-    ledgerHighMidi: 72,
   },
   tenor: {
     id: 'tenor',
@@ -144,10 +137,35 @@ export const CLEFS: Record<
     symbol: '𝄡',
     bottomMidi: 50,
     topMidi: 64,
-    ledgerLowMidi: 47,
-    ledgerHighMidi: 71,
   },
 };
+
+export const LEDGER_LINE_OPTIONS = [0, 1, 2, 3, 4, 5];
+export const MAX_LEDGER_LINES = LEDGER_LINE_OPTIONS[LEDGER_LINE_OPTIONS.length - 1];
+
+const NATURAL_STEP_PC: Record<number, number> = { 0: 0, 2: 1, 4: 2, 5: 3, 7: 4, 9: 5, 11: 6 };
+const NATURAL_PCS = [0, 2, 4, 5, 7, 9, 11];
+
+// Move a natural note up or down by a number of letter steps (C to D is one step).
+function shiftNaturalSteps(midi: number, steps: number): number {
+  const letter = NATURAL_STEP_PC[((midi % 12) + 12) % 12] ?? 0;
+  const octave = Math.floor(midi / 12) - 1;
+  const total = octave * 7 + letter + steps;
+  const nextOctave = Math.floor(total / 7);
+  const nextLetter = ((total % 7) + 7) % 7;
+  return (nextOctave + 1) * 12 + NATURAL_PCS[nextLetter];
+}
+
+// Range of notes that fits the staff with up to maxLedgerLines ledger lines above and below.
+// Each ledger line sits two letter steps away from the edge of the staff.
+export function ledgerRange(clef: ClefId, maxLedgerLines: number): { low: number; high: number } {
+  const config = CLEFS[clef];
+  const lines = Math.max(0, Math.min(MAX_LEDGER_LINES, Math.floor(maxLedgerLines)));
+  return {
+    low: shiftNaturalSteps(config.bottomMidi, -lines * 2),
+    high: shiftNaturalSteps(config.topMidi, lines * 2),
+  };
+}
 
 export const INTERVALS: Record<IntervalId, IntervalDef> = {
   P1: { id: 'P1', short: 'P1', name: 'Unison', semitones: 0, steps: 0 },
@@ -203,7 +221,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clef: 'treble',
   intervals: [...PRESETS.common],
   direction: 'mixed',
-  staffOnly: true,
+  maxLedgerLines: 0,
   noteAccidentals: true,
   noteInput: 'buttons',
   autoPlay: false,
