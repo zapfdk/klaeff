@@ -2243,65 +2243,40 @@ export function rhythmTiming(question: RhythmQuestion, swing: boolean): RhythmTi
   }));
 }
 
-// Compare tapped beat positions with the expected note onsets.
+// The beat positions where the learner must tap. Rest and tied continuations do not
+// start a note, so they are not included.
+export function rhythmOnsets(question: RhythmQuestion, swing = false): number[] {
+  return rhythmTiming(question, swing).map((note) => note.onset);
+}
+
+// Compare tapped beat positions with the expected note onsets only. Tapping cannot
+// express how long a note is held, so note lengths are not part of the check.
 export function evaluateRhythm(
   question: RhythmQuestion,
   tapsInBeats: number[],
   swing = false,
 ): boolean {
-  const timing = rhythmTiming(question, swing);
-  if (tapsInBeats.length !== timing.length) return false;
+  const expected = rhythmOnsets(question, swing);
+  if (tapsInBeats.length !== expected.length) return false;
   const sorted = [...tapsInBeats].sort((a, b) => a - b);
-  return timing.every((note, index) => {
-    const isSwungOffbeat = swing && Math.abs(note.beats - 1 / 3) < 0.001;
+  return expected.every((onset, index) => {
+    const fraction = onset - Math.floor(onset);
+    const isSwungOffbeat = swing && Math.abs(fraction - 2 / 3) < 0.001;
     const tolerance = isSwungOffbeat ? RHYTHM_SWING_TOLERANCE_BEATS : RHYTHM_TOLERANCE_BEATS;
-    return Math.abs(sorted[index] - note.onset) <= tolerance;
+    return Math.abs(sorted[index] - onset) <= tolerance;
   });
 }
 
-const DETECTED_DURATIONS = [
-  { beats: 4, name: 'whole' },
-  { beats: 3, name: 'dotted half' },
-  { beats: 2, name: 'half' },
-  { beats: 1.5, name: 'dotted quarter' },
-  { beats: 1, name: 'quarter' },
-  { beats: 0.75, name: 'dotted eighth' },
-  { beats: 2 / 3, name: 'triplet quarter' },
-  { beats: 0.5, name: 'eighth' },
-  { beats: 1 / 3, name: 'triplet eighth' },
-  { beats: 0.25, name: 'sixteenth' },
-];
-
-function detectedDurationName(beats: number): string {
-  let best = DETECTED_DURATIONS[0];
-  let bestDiff = Infinity;
-  for (const option of DETECTED_DURATIONS) {
-    const diff = Math.abs(option.beats - beats);
-    if (diff < bestDiff - 1e-9) {
-      best = option;
-      bestDiff = diff;
-    }
-  }
-  return best.name;
-}
-
-// Turn the tap times into the rhythm they make, in note values.
-export function describeDetectedRhythm(tapsInBeats: number[], totalBeats: number): string {
+// Turn the tap times into beat positions, starting from beat 1.
+export function describeTappedOnsets(tapsInBeats: number[]): string {
   if (tapsInBeats.length === 0) return 'no taps';
-  const onsets = tapsInBeats
-    .map((tap) => Math.max(0, Math.round(tap * 12) / 12))
-    .sort((a, b) => a - b);
-  if (onsets[0] <= 0.25) onsets[0] = 0;
-
-  const parts: string[] = [];
-  if (onsets[0] > 0) parts.push(`${detectedDurationName(onsets[0])} rest`);
-  for (let index = 1; index < onsets.length; index += 1) {
-    const gap = Math.max(0.25, onsets[index] - onsets[index - 1]);
-    parts.push(detectedDurationName(gap));
-  }
-  const tail = Math.max(0.25, totalBeats - onsets[onsets.length - 1]);
-  parts.push(detectedDurationName(tail));
-  return parts.join(', ');
+  const positions = [...tapsInBeats]
+    .sort((a, b) => a - b)
+    .map((tap) => {
+      const position = 1 + Math.max(0, Math.round(tap * 100) / 100);
+      return position.toFixed(2).replace(/\.?0+$/, '');
+    });
+  return `taps at ${positions.join(', ')}`;
 }
 
 function generateKeySignatureQuestion(

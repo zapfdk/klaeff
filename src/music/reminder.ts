@@ -45,11 +45,13 @@ export function getReminderLastDate(): string | null {
 }
 
 export function setReminderLastDate(date: Date = new Date()) {
+  const key = localDateKey(date);
   try {
-    window.localStorage.setItem(LAST_NOTIFIED_KEY, localDateKey(date));
+    window.localStorage.setItem(LAST_NOTIFIED_KEY, key);
   } catch {
     // Storage can be unavailable.
   }
+  void markReminderShownInWorker(key);
 }
 
 export function notificationsSupported(): boolean {
@@ -76,13 +78,50 @@ interface PeriodicSyncLike {
   unregister(tag: string): Promise<void>;
 }
 
+// Wait briefly for the service worker to become active. On a first visit the
+// app effect can run before the worker finishes installing.
+async function getReminderRegistration(): Promise<ServiceWorkerRegistration | null> {
+  if (!('serviceWorker' in navigator)) return null;
+  const existing = await navigator.serviceWorker.getRegistration();
+  if (existing?.active) return existing;
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (registration: ServiceWorkerRegistration | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(registration);
+    };
+    const timer = window.setTimeout(() => finish(existing ?? null), 4000);
+    navigator.serviceWorker.ready
+      .then((registration) => {
+        window.clearTimeout(timer);
+        finish(registration);
+      })
+      .catch(() => {
+        window.clearTimeout(timer);
+        finish(existing ?? null);
+      });
+  });
+}
+
+async function markReminderShownInWorker(dateKey: string): Promise<void> {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const registration = await getReminderRegistration();
+    const worker = registration?.active ?? registration?.waiting ?? registration?.installing;
+    worker?.postMessage({ type: 'REMINDER_SHOWN', date: dateKey });
+  } catch {
+    // The page still remembers the last date in localStorage.
+  }
+}
+
 // Tell the service worker the reminder settings and ask for periodic background
 // checks where the browser supports them. This lets an installed PWA notify
 // when the app is closed on supporting browsers.
 export async function syncReminder(enabled: boolean, time: string): Promise<void> {
   if (!('serviceWorker' in navigator)) return;
   try {
-    const registration = await navigator.serviceWorker.getRegistration();
+    const registration = await getReminderRegistration();
     if (!registration) return;
     const worker = registration.active ?? registration.waiting ?? registration.installing;
     worker?.postMessage({ type: 'SET_REMINDER', enabled, time: formatReminderTime(time) });
@@ -111,21 +150,23 @@ export async function syncReminder(enabled: boolean, time: string): Promise<void
 
 export async function showReminderNotification(): Promise<boolean> {
   if (!notificationsSupported() || Notification.permission !== 'granted') return false;
+  const icon = new URL('icons/icon-192.png', document.baseURI).href;
+  const url = new URL('./', document.baseURI).href;
   const options: NotificationOptions = {
     body: 'Time to practice. A short session keeps your reading sharp.',
-    icon: 'icons/icon-192.png',
-    badge: 'icons/icon-192.png',
+    icon,
+    badge: icon,
     tag: REMINDER_TAG,
-    data: { url: './' },
+    data: { url },
   };
   try {
-    if ('serviceWorker' in navigator) {
-      const registration = await navigator.serviceWorker.getRegistration();
-      if (registration?.active) {
-        await registration.showNotification('Klæff — time to practice', options);
-        return true;
-      }
+    const registration = await getReminderRegistration();
+    if (registration?.active) {
+      await registration.showNotification('Klæff — time to practice', options);
+      return true;
     }
+    // iOS and Android home-screen apps only show notifications through the
+    // service worker. This fallback is for browsers without an active worker.
     new Notification('Klæff — time to practice', options);
     return true;
   } catch {

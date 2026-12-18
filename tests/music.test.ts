@@ -27,13 +27,14 @@ import {
   RHYTHM_GROOVES,
   RHYTHM_LEVELS,
   RHYTHM_PATTERNS,
-  describeDetectedRhythm,
+  describeTappedOnsets,
   evaluateRhythm,
   generateQuestion,
   getAvailableRhythmPatterns,
   generateQuestionFocused,
   parseChordInput,
   rhythmNameForBars,
+  rhythmOnsets,
   rhythmPatternName,
   rhythmStepsFromTokens,
   rhythmValueDef,
@@ -567,6 +568,21 @@ describe('rhythm', () => {
       expect(tripletTiming[index].onset).toBeCloseTo(onset, 2);
     });
     expect(evaluateRhythm(tripletQuestion, [0, 1 / 3, 2 / 3, 1], false)).toBe(true);
+
+    // The check uses note onsets only. Different note lengths and rests at the
+    // same onsets still pass with the same taps.
+    const twoHalves = {
+      ...question,
+      steps: rhythmStepsFromTokens(['half', 'half']),
+    } as RhythmQuestion;
+    const halfWithRest = {
+      ...question,
+      steps: rhythmStepsFromTokens(['quarter', 'rest-quarter', 'half']),
+    } as RhythmQuestion;
+    expect(rhythmOnsets(twoHalves, false)).toEqual([0, 2]);
+    expect(rhythmOnsets(halfWithRest, false)).toEqual([0, 2]);
+    expect(evaluateRhythm(twoHalves, [0, 2], false)).toBe(true);
+    expect(evaluateRhythm(halfWithRest, [0, 2], false)).toBe(true);
   });
 
   it('keeps tied notes on the same pitch with different notes on', () => {
@@ -686,18 +702,11 @@ describe('rhythm', () => {
     expect(evaluateRhythm(question, [0, 0.5, 1], true)).toBe(false);
   });
 
-  it('describes the rhythm that was actually tapped', () => {
-    expect(describeDetectedRhythm([0.05, 1.08, 2.1], 4)).toBe('quarter, quarter, half');
-    expect(describeDetectedRhythm([0, 0.5, 1, 1.5], 2)).toBe(
-      'eighth, eighth, eighth, eighth',
-    );
-    expect(describeDetectedRhythm([0.5, 1.5, 2.5, 3.5], 4)).toBe(
-      'eighth rest, quarter, quarter, quarter, eighth',
-    );
-    expect(describeDetectedRhythm([], 4)).toBe('no taps');
-    expect(describeDetectedRhythm([0, 1 / 3, 2 / 3, 1], 4)).toBe(
-      'triplet eighth, triplet eighth, triplet eighth, dotted half',
-    );
+  it('describes the tapped onsets as beat positions', () => {
+    expect(describeTappedOnsets([0, 1, 2])).toBe('taps at 1, 2, 3');
+    expect(describeTappedOnsets([0, 0.5, 1.5])).toBe('taps at 1, 1.5, 2.5');
+    expect(describeTappedOnsets([1 / 3, 0])).toBe('taps at 1, 1.33');
+    expect(describeTappedOnsets([])).toBe('no taps');
   });
 
   it('names common rhythm patterns', () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Play, RotateCcw, Square } from 'lucide-react';
 import { playQuestion, startRhythmSession, type RhythmSession } from '../music/audio';
 import {
-  describeDetectedRhythm,
+  describeTappedOnsets,
   evaluateRhythm,
   rhythmTiming,
   type RhythmQuestion,
@@ -130,7 +130,7 @@ export function RhythmTrainer({
     setMeasureIndex(0);
     changePhase('done');
     const correct = evaluateRhythm(question, tapsRef.current, swing);
-    const detected = describeDetectedRhythm(tapsRef.current, totalBeats);
+    const detected = describeTappedOnsets(tapsRef.current);
     setResult(correct);
     onResult(correct, detected);
   }
@@ -241,9 +241,10 @@ export function RhythmTrainer({
       {phase === 'ready' && (
         <>
           <p className="rhythm-instructions">
-            Listen to the count-in, then tap each note on the beat.
+            Listen to the count-in, then tap the start of each note.
             {hasRests ? ' Skip rests.' : ''}
-            {hasTies ? ' Tied notes are one tap.' : ''} Use the Space key or the tap pad.
+            {hasTies ? ' Tied notes are one tap.' : ''} Only the tap positions count, so you
+            do not need to hold notes for their full length. Use the Space key or the tap pad.
           </p>
           <div className="rhythm-controls">
             <button

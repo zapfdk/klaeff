@@ -48,20 +48,25 @@ function PatternStave({
     if (!host || width < 140) return;
 
     host.innerHTML = '';
-    const height = 96;
+    const height = 112;
+    // Draw at a comfortable minimum width, then let the SVG scale down on narrow
+    // screens. This keeps every note inside the card.
+    const renderWidth = Math.max(width, 240);
     const renderer = new Renderer(host, Renderer.Backends.SVG);
-    renderer.resize(width, height);
+    renderer.resize(renderWidth, height);
     host.style.width = '';
     host.style.height = '';
     const context = renderer.getContext();
 
-    const totalWidth = width - 4;
+    const totalWidth = renderWidth - 4;
     const firstExtra = bars.length > 1 ? 26 : 0;
     const baseWidth = (totalWidth - firstExtra) / bars.length;
     let cursorX = 2;
     bars.forEach((bar, index) => {
       const barWidth = baseWidth + (index === 0 ? firstExtra : 0);
-      const stave = new Stave(cursorX, 18, barWidth);
+      // VexFlow measures the stave from the top of its glyph box, so a small
+      // negative y centres the five lines and their notes in the card.
+      const stave = new Stave(cursorX, -8, barWidth);
       if (index === 0) stave.addClef('treble').addTimeSignature(`${beatsPerBar}/4`);
       stave.setContext(context).draw();
       drawRhythmNotation(

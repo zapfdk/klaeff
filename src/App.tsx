@@ -441,23 +441,52 @@ export default function App() {
     void syncReminder(settings.dailyReminder, settings.reminderTime);
     if (!settings.dailyReminder) return;
     let stopped = false;
+    let showing = false;
     let timer: number | undefined;
+
+    const check = () => {
+      if (stopped || showing) return;
+      const now = new Date();
+      if (!isReminderDue(settings.reminderTime, getReminderLastDate(), now)) return;
+      showing = true;
+      void showReminderNotification().then((shown) => {
+        showing = false;
+        if (shown) setReminderLastDate(now);
+      });
+    };
+
     const arm = () => {
       if (stopped) return;
-      const now = new Date();
-      if (isReminderDue(settings.reminderTime, getReminderLastDate(), now)) {
-        void showReminderNotification().then((shown) => {
-          if (shown) setReminderLastDate(now);
-        });
-      }
+      if (timer !== undefined) window.clearTimeout(timer);
       const next = nextReminderAt(settings.reminderTime, new Date());
-      const delay = Math.min(30_000, Math.max(1000, next.getTime() - Date.now()));
-      timer = window.setTimeout(arm, delay);
+      const delay = Math.max(1000, next.getTime() - Date.now() + 1000);
+      timer = window.setTimeout(() => {
+        check();
+        arm();
+      }, delay);
     };
+
+    // Timers can be delayed or paused in the background. Check again as soon as
+    // the app comes back to the foreground.
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      check();
+      arm();
+    };
+
+    check();
     arm();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    window.addEventListener('online', onVisible);
     return () => {
       stopped = true;
       if (timer !== undefined) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+      window.removeEventListener('online', onVisible);
     };
   }, [settings.dailyReminder, settings.reminderTime]);
 

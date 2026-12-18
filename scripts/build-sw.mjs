@@ -68,7 +68,27 @@ self.addEventListener('message', (event) => {
   if (data.type === 'SET_REMINDER') {
     event.waitUntil(writeReminder({ enabled: Boolean(data.enabled), time: data.time || '09:00' }));
   }
+  if (data.type === 'REMINDER_SHOWN') {
+    event.waitUntil(markReminderShown(data.date || localDateKey()));
+  }
 });
+
+function localDateKey(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return \`\${year}-\${month}-\${day}\`;
+}
+
+function reminderDue(config, now = new Date()) {
+  if (!config || !config.enabled) return false;
+  if (config.lastDate === localDateKey(now)) return false;
+  const [hours, minutes] = String(config.time || '09:00')
+    .split(':')
+    .map((value) => Number(value));
+  const target = (Number.isFinite(hours) ? hours : 9) * 60 + (Number.isFinite(minutes) ? minutes : 0);
+  return now.getHours() * 60 + now.getMinutes() >= target;
+}
 
 async function readReminder() {
   try {
@@ -92,9 +112,14 @@ async function writeReminder(config) {
   }
 }
 
+async function markReminderShown(date) {
+  const config = await readReminder();
+  await writeReminder({ ...(config || { enabled: false, time: '09:00' }), lastDate: date });
+}
+
 async function showDailyReminder() {
   const config = await readReminder();
-  if (!config || !config.enabled) return;
+  if (!reminderDue(config)) return;
   if (self.registration.showNotification) {
     await self.registration.showNotification('Klæff — time to practice', {
       body: 'Time to practice. A short session keeps your reading sharp.',
@@ -103,10 +128,15 @@ async function showDailyReminder() {
       tag: 'klaeff-daily-reminder',
       data: { url: scopeUrl('./') },
     });
+    await writeReminder({ ...config, lastDate: localDateKey() });
   }
 }
 
 self.addEventListener('periodicsync', (event) => {
+  if (event.tag === 'klaeff-daily-reminder') event.waitUntil(showDailyReminder());
+});
+
+self.addEventListener('sync', (event) => {
   if (event.tag === 'klaeff-daily-reminder') event.waitUntil(showDailyReminder());
 });
 

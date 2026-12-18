@@ -824,8 +824,9 @@ export function SchedulePage({
               </label>
             </div>
             <p className="schedule-footnote">
-              On browsers that support background notifications, the reminder can show while the
-              app is closed. Otherwise it shows when the app is open at that time.
+              Web notifications are best-effort. For reminders while Klæff is closed, install it
+              as an app and allow notifications. If the app is closed or asleep at the chosen
+              time, the reminder appears the next time you open it.
             </p>
           </>
         )}
