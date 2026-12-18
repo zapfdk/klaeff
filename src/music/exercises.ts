@@ -14,6 +14,8 @@ import {
   displayKeyName,
   displayKeySignature,
   displayNoteName,
+  GERMAN_ROOT_WORDS,
+  germanNoteRoot,
   getKey,
   guitarPlayableMidis,
   keysForFlavor,
@@ -28,6 +30,7 @@ import {
   type ChordSymbolStyle,
   type ClefId,
   type GuitarComplexity,
+  type GuitarStyle,
   type IntervalDef,
   type IntervalId,
   type KeyDef,
@@ -43,6 +46,7 @@ import {
   GUITAR_CHORD_DEFS,
   GUITAR_COMPLEXITY_LABELS,
   GUITAR_ROOTS,
+  GUITAR_STYLE_LABELS,
   pickGuitarQuestion,
   type GuitarChordDef,
   type GuitarRoot,
@@ -107,6 +111,7 @@ export interface GuitarVoicingQuestion extends BaseQuestionData {
   chord: GuitarChordDef;
   chordSymbol: string;
   complexity: GuitarComplexity;
+  style: GuitarStyle;
 }
 
 export interface RhythmStep {
@@ -415,6 +420,20 @@ export function parseChordInput(
 ): { root: string | null; quality: ChordQuality } | null {
   const text = input.trim().replace(/♯/g, '#').replace(/♭/g, 'b');
   if (!text) return null;
+
+  if (germanNoteNames) {
+    const lowerText = text.toLowerCase();
+    for (const word of GERMAN_ROOT_WORDS) {
+      if (!lowerText.startsWith(word)) continue;
+      const suffix = text.slice(word.length);
+      const quality = qualityForSuffix(suffix);
+      if (quality) {
+        const root = germanNoteRoot(word);
+        if (root) return { root, quality };
+      }
+      break;
+    }
+  }
 
   const rootMatch = /^([a-gA-GhH])([#bs]?)(.*)$/.exec(text);
   if (rootMatch) {
@@ -1261,13 +1280,18 @@ function generateGuitarVoicingQuestion(
 ): GuitarVoicingQuestion {
   const complexity = settings.guitarComplexity;
   const german = settings.germanNoteNames;
-  const style = settings.chordSymbolStyle ?? DEFAULT_CHORD_SYMBOL_STYLE;
+  const chordStyle = settings.chordSymbolStyle ?? DEFAULT_CHORD_SYMBOL_STYLE;
+  const guitarStyle = settings.guitarStyle ?? 'any';
   const picked = pickGuitarQuestion(
     complexity,
     previous?.chordSymbol ?? null,
-    style,
+    chordStyle,
     german,
+    guitarStyle,
   );
+  const styleLabel = GUITAR_STYLE_LABELS[guitarStyle];
+  const metaLabel =
+    guitarStyle === 'any' ? GUITAR_COMPLEXITY_LABELS[complexity] : styleLabel;
   return {
     id,
     category: 'guitar-voicings',
@@ -1276,15 +1300,22 @@ function generateGuitarVoicingQuestion(
     // Keep the key in the standard spelling so weak spots survive style changes.
     correctId: `${picked.root.name}${picked.chord.symbol}`,
     options: [],
-    feedbackText: `A playable voicing for ${picked.chordSymbol}.`,
-    metaLine: `${GUITAR_COMPLEXITY_LABELS[complexity]} · Standard tuning`,
+    feedbackText:
+      guitarStyle === 'any'
+        ? `A playable voicing for ${picked.chordSymbol}.`
+        : `A playable ${styleLabel.toLowerCase()} for ${picked.chordSymbol}.`,
+    metaLine: `${metaLabel} · Standard tuning`,
     directionLabel: 'Guitar voicing',
     staffHint: 'Build the chord on the guitar',
-    staffAria: `Guitar voicing question: build ${picked.chordSymbol} on the fretboard.`,
+    staffAria:
+      guitarStyle === 'any'
+        ? `Guitar voicing question: build ${picked.chordSymbol} on the fretboard.`
+        : `Guitar voicing question: build ${picked.chordSymbol} as a ${styleLabel.toLowerCase()} on the fretboard.`,
     root: picked.root,
     chord: picked.chord,
     chordSymbol: picked.chordSymbol,
     complexity,
+    style: guitarStyle,
     germanNoteNames: german,
   };
 }

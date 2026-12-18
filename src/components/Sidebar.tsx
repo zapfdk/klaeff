@@ -1,11 +1,13 @@
 import {
   AudioLines,
+  BookOpen,
   CalendarClock,
   Eye,
   Guitar,
   KeyRound,
   Layers,
   Lightbulb,
+  SlidersHorizontal,
   Timer,
   type LucideIcon,
 } from 'lucide-react';
@@ -15,8 +17,12 @@ import type { CategoryId } from '../music/theory';
 interface SidebarProps {
   activeCategory: CategoryId;
   scheduleActive: boolean;
+  settingsActive: boolean;
+  guideActive: boolean;
   onCategoryChange: (category: CategoryId) => void;
   onScheduleClick: () => void;
+  onSettingsClick: () => void;
+  onGuideClick: () => void;
 }
 
 const CATEGORY_ICONS: Record<CategoryId, LucideIcon> = {
@@ -31,8 +37,12 @@ const CATEGORY_ICONS: Record<CategoryId, LucideIcon> = {
 export function Sidebar({
   activeCategory,
   scheduleActive,
+  settingsActive,
+  guideActive,
   onCategoryChange,
   onScheduleClick,
+  onSettingsClick,
+  onGuideClick,
 }: SidebarProps) {
   const tip = categoryInfo(activeCategory).tip;
 
@@ -64,7 +74,8 @@ export function Sidebar({
         <p className="nav-label">Training</p>
         {CATEGORIES.map((category) => {
           const Icon = CATEGORY_ICONS[category.id];
-          const active = !scheduleActive && category.id === activeCategory;
+          const active =
+            !scheduleActive && !settingsActive && !guideActive && category.id === activeCategory;
           return (
             <button
               key={category.id}
@@ -80,7 +91,7 @@ export function Sidebar({
         })}
       </nav>
 
-      <nav className="nav" aria-label="Training schedule">
+      <nav className="nav" aria-label="Plan and settings">
         <p className="nav-label">Plan</p>
         <button
           type="button"
@@ -90,6 +101,28 @@ export function Sidebar({
         >
           <CalendarClock size={18} aria-hidden="true" />
           <span>Schedule</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-item ${settingsActive ? 'is-active' : ''}`}
+          aria-current={settingsActive ? 'page' : undefined}
+          onClick={onSettingsClick}
+        >
+          <SlidersHorizontal size={18} aria-hidden="true" />
+          <span>Global settings</span>
+        </button>
+      </nav>
+
+      <nav className="nav" aria-label="Help">
+        <p className="nav-label">Help</p>
+        <button
+          type="button"
+          className={`nav-item ${guideActive ? 'is-active' : ''}`}
+          aria-current={guideActive ? 'page' : undefined}
+          onClick={onGuideClick}
+        >
+          <BookOpen size={18} aria-hidden="true" />
+          <span>Voicing guide</span>
         </button>
       </nav>
 

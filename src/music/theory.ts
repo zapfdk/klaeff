@@ -36,6 +36,7 @@ export type CategoryId =
   | 'rhythm'
   | 'key-signatures';
 export type GuitarComplexity = 'triads' | 'sevenths' | 'extensions';
+export type GuitarStyle = 'any' | 'shell' | 'drop2' | 'drop3' | 'close' | 'triad';
 export type RhythmLevel = 1 | 2 | 3 | 4;
 // 'auto' uses the meters of the chosen level. A number fixes the time signature.
 export type RhythmMeter = 'auto' | 2 | 3 | 4;
@@ -76,6 +77,8 @@ export interface Settings {
   germanNoteNames: boolean;
   // How complex the chord symbols are in Guitar voicings.
   guitarComplexity: GuitarComplexity;
+  // Required voicing style in Guitar voicings. 'any' uses guitarComplexity.
+  guitarStyle: GuitarStyle;
   noteInput: NoteInputMode;
   // When on, piano and fretboard answers must match the note's octave.
   noteOctave: boolean;
@@ -301,6 +304,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chordSymbolStyle: { ...DEFAULT_CHORD_SYMBOL_STYLE },
   germanNoteNames: false,
   guitarComplexity: 'triads',
+  guitarStyle: 'any',
   noteInput: 'buttons',
   noteOctave: false,
   pianoNoteNames: true,
@@ -335,6 +339,46 @@ export function displayNoteName(name: string, germanNoteNames: boolean): string 
   if (accidental === '') return 'H';
   if (accidental === '♭') return 'B';
   return `H${accidental}`;
+}
+
+// German note names as typed without accidental symbols: Cis, Ges, Es and so on.
+export const GERMAN_SYLLABLE_ROOTS: Record<string, string> = {
+  ces: 'C♭',
+  cis: 'C♯',
+  des: 'D♭',
+  dis: 'D♯',
+  es: 'E♭',
+  eis: 'E♯',
+  fes: 'F♭',
+  fis: 'F♯',
+  ges: 'G♭',
+  gis: 'G♯',
+  as: 'A♭',
+  ais: 'A♯',
+};
+
+export const GERMAN_ROOT_WORDS = [
+  ...Object.keys(GERMAN_SYLLABLE_ROOTS),
+  'h',
+  'b',
+  'c',
+  'd',
+  'e',
+  'f',
+  'g',
+  'a',
+].sort((a, b) => b.length - a.length);
+
+// Parse a German note name typed as text, such as Cis, Ges, Es, H or B.
+export function germanNoteRoot(input: string): string | null {
+  const lower = input.trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(GERMAN_SYLLABLE_ROOTS, lower)) {
+    return GERMAN_SYLLABLE_ROOTS[lower];
+  }
+  if (lower === 'h') return 'B';
+  if (lower === 'b') return 'B♭';
+  if (/^[a-g]$/.test(lower)) return lower.toUpperCase();
+  return null;
 }
 
 // Key names look like "B major" or "B♭ minor". Localize only the tonic.

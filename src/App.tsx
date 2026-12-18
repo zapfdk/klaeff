@@ -12,6 +12,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { ExerciseCard, preferredPlayMode, type AnswerStatus } from './components/ExerciseCard';
+import { GlobalSettingsPage } from './components/GlobalSettingsPage';
+import { VoicingGuidePage } from './components/VoicingGuidePage';
 import { SchedulePage, type SessionSummary } from './components/SchedulePage';
 import { SettingsPanel } from './components/SettingsPanel';
 import { Sidebar } from './components/Sidebar';
@@ -37,6 +39,7 @@ import {
   INTERVALS,
   displayKeyName,
   displayNoteName,
+  germanNoteRoot,
   KEYS,
   MAX_LEDGER_LINES,
   MIN_INTERVALS,
@@ -51,6 +54,7 @@ import {
   type ClefSetting,
   type Direction,
   type GuitarComplexity,
+  type GuitarStyle,
   type IntervalId,
   type IntervalPresetId,
   type KeyFlavor,
@@ -61,7 +65,7 @@ import {
   type Settings,
 } from './music/theory';
 import { sanitizeChordSymbolStyle } from './music/chordSymbols';
-import { evaluateGuitarVoicing, type GuitarVoicingNote } from './music/guitar';
+import { GUITAR_STYLES, evaluateGuitarVoicing, type GuitarVoicingNote } from './music/guitar';
 import {
   applyModeOptions,
   defaultSchedule,
@@ -267,6 +271,11 @@ function loadSettings(): Settings {
       parsed.guitarComplexity === 'sevenths' || parsed.guitarComplexity === 'extensions'
         ? parsed.guitarComplexity
         : DEFAULT_SETTINGS.guitarComplexity;
+    const guitarStyle: GuitarStyle = GUITAR_STYLES.some(
+      (item) => item.id === parsed.guitarStyle,
+    )
+      ? (parsed.guitarStyle as GuitarStyle)
+      : DEFAULT_SETTINGS.guitarStyle;
     const rawFretStart = Number(parsed.fretboardStart);
     const rawFretEnd = Number(parsed.fretboardEnd);
     const fretboardStart =
@@ -322,6 +331,7 @@ function loadSettings(): Settings {
           ? parsed.germanNoteNames
           : DEFAULT_SETTINGS.germanNoteNames,
       guitarComplexity,
+      guitarStyle,
       fretboardStart,
       fretboardEnd,
       autoPlay: typeof parsed.autoPlay === 'boolean' ? parsed.autoPlay : DEFAULT_SETTINGS.autoPlay,
@@ -350,6 +360,9 @@ export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [status, setStatus] = useState<AnswerStatus>('idle');
   const [typedPrefix, setTypedPrefix] = useState<string | null>(null);
+  const [germanBuffer, setGermanBuffer] = useState('');
+  const germanBufferRef = useRef('');
+  const germanBufferTimer = useRef<number | null>(null);
   const [progress, setProgress] = useState<ProgressMap>(() => loadProgress());
   const [volume, setVolumeState] = useState<number>(() => loadVolume());
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -359,7 +372,7 @@ export default function App() {
   const [lastResult, setLastResult] = useState<LastResult | null>(null);
   const [voicingFeedback, setVoicingFeedback] = useState<string[] | null>(null);
   const [refocusChordInput, setRefocusChordInput] = useState(false);
-  const [view, setView] = useState<'practice' | 'schedule'>('practice');
+  const [view, setView] = useState<'practice' | 'schedule' | 'settings' | 'guide'>('practice');
   const [schedule, setSchedule] = useState<TrainingSchedule>(() => loadSchedule());
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
@@ -744,6 +757,24 @@ export default function App() {
     setView('schedule');
   }
 
+  function handleSettingsClick() {
+    if (session && !session.finished) {
+      showToast('End the session before opening global settings.');
+      return;
+    }
+    stopMicrophone();
+    setView('settings');
+  }
+
+  function handleGuideClick() {
+    if (session && !session.finished) {
+      showToast('End the session before opening the voicing guide.');
+      return;
+    }
+    stopMicrophone();
+    setView('guide');
+  }
+
   function handleScheduleChange(next: TrainingSchedule) {
     setSchedule(next);
   }
@@ -889,6 +920,11 @@ export default function App() {
     applySettings({ guitarComplexity });
   }
 
+  function handleGuitarStyleChange(guitarStyle: GuitarStyle) {
+    if (guitarStyle === settings.guitarStyle) return;
+    applySettings({ guitarStyle });
+  }
+
   function handleChordSymbolStyleChange(chordSymbolStyle: ChordSymbolStyle) {
     if (
       (Object.keys(chordSymbolStyle) as (keyof ChordSymbolStyle)[]).every(
@@ -913,6 +949,7 @@ export default function App() {
       notes,
       settings.chordSymbolStyle,
       settings.germanNoteNames,
+      question.style,
     );
     answerLock.current = true;
     clearPrefixTimer();
@@ -935,7 +972,7 @@ export default function App() {
     if (!parsed) {
       showToast(
         german
-          ? 'Type a chord name like Dm7, H7 or B7, or a type like m7.'
+          ? 'Type a chord name like Dm7, H7, Cism7 or Ges7, or a type like m7.'
           : 'Type a chord name like Dm7 or G7, or a type like m7.',
       );
       return;
@@ -1106,17 +1143,11 @@ export default function App() {
   function optionForTyped(typed: string): string | null {
     const lower = typed.toLowerCase();
     if (settings.germanNoteNames) {
-      let tonic: string | null = null;
-      if (lower.length === 2) {
+      let tonic: string | null = germanNoteRoot(lower);
+      if (!tonic && lower.length === 2) {
         const [prefix, second] = lower;
         if (prefix === 'b') tonic = `${second.toUpperCase()}♭`;
         else if (prefix === '#') tonic = `${second.toUpperCase()}♯`;
-      } else if (lower === 'h') {
-        tonic = 'B';
-      } else if (lower === 'b') {
-        tonic = 'B♭';
-      } else if (/^[a-g]$/.test(lower)) {
-        tonic = lower.toUpperCase();
       }
       if (!tonic) return null;
       if (question.category === 'key-signatures') {
@@ -1137,6 +1168,77 @@ export default function App() {
       return id === normalized;
     });
     return option ? option.id : null;
+  }
+
+  function cancelGermanBuffer() {
+    if (germanBufferTimer.current !== null) {
+      window.clearTimeout(germanBufferTimer.current);
+      germanBufferTimer.current = null;
+    }
+    germanBufferRef.current = '';
+    setGermanBuffer('');
+  }
+
+  function resolveGermanInput(value: string) {
+    if (status !== 'idle') return;
+    const option = optionForTyped(value);
+    if (option) {
+      handleAnswer(option);
+      return;
+    }
+    const tonic = germanNoteRoot(value);
+    if (question.category === 'key-signatures') {
+      const modeWord = question.options.some((choice) => choice.label.endsWith('minor'))
+        ? 'minor'
+        : 'major';
+      showToast(
+        `${displayNoteName(tonic ?? value, settings.germanNoteNames)} ${modeWord} is not one of the answers.`,
+      );
+      return;
+    }
+    showToast(
+      `${displayNoteName(tonic ?? value, settings.germanNoteNames)} is not an option here.`,
+    );
+  }
+
+  function handleGermanNoteKey(letter: string) {
+    if (
+      status !== 'idle' ||
+      (question.category !== 'note-reading' && question.category !== 'key-signatures')
+    ) {
+      return;
+    }
+    const syllables = ['ces', 'cis', 'des', 'dis', 'es', 'eis', 'fes', 'fis', 'ges', 'gis', 'as', 'ais'];
+    const next = `${germanBufferRef.current}${letter}`.toLowerCase();
+    if (syllables.includes(next)) {
+      cancelGermanBuffer();
+      resolveGermanInput(next);
+      return;
+    }
+    if (next.length === 1 && (next === 'h' || next === 'b')) {
+      cancelGermanBuffer();
+      resolveGermanInput(next);
+      return;
+    }
+    const isPrefix =
+      /^[cdefga]$/.test(next) || syllables.some((syllable) => syllable.startsWith(next));
+    if (!isPrefix) {
+      cancelGermanBuffer();
+      showToast('Type a note name like C, Cis or Ges.');
+      return;
+    }
+    germanBufferRef.current = next;
+    setGermanBuffer(next);
+    if (germanBufferTimer.current !== null) {
+      window.clearTimeout(germanBufferTimer.current);
+    }
+    germanBufferTimer.current = window.setTimeout(() => {
+      germanBufferTimer.current = null;
+      const buffer = germanBufferRef.current;
+      germanBufferRef.current = '';
+      setGermanBuffer('');
+      if (/^[cdefga]$/.test(buffer)) resolveGermanInput(buffer);
+    }, 650);
   }
 
   function handleNoteKey(letter: string, sharp: boolean) {
@@ -1278,6 +1380,19 @@ export default function App() {
   }
 
   useEffect(() => {
+    cancelGermanBuffer();
+  }, [question.id, settings.germanNoteNames]);
+
+  useEffect(
+    () => () => {
+      if (germanBufferTimer.current !== null) {
+        window.clearTimeout(germanBufferTimer.current);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
 
@@ -1297,6 +1412,24 @@ export default function App() {
         settings.category === 'note-reading' &&
         settings.noteOctave &&
         settings.noteInput !== 'buttons';
+      const germanNoteTyping =
+        settings.germanNoteNames &&
+        status === 'idle' &&
+        ((question.category === 'note-reading' && !octaveOnly) ||
+          question.category === 'key-signatures');
+      if (germanNoteTyping && germanBufferRef.current) {
+        const lower = event.key.toLowerCase();
+        if (event.key === 'Escape' || event.key === 'Backspace') {
+          event.preventDefault();
+          cancelGermanBuffer();
+          return;
+        }
+        if (typedPrefix === null && /^[a-z]$/.test(lower)) {
+          event.preventDefault();
+          handleGermanNoteKey(lower);
+          return;
+        }
+      }
       if (question.category === 'note-reading' && status === 'idle' && !octaveOnly) {
         const lower = event.key.toLowerCase();
         if (event.key === '#' || lower === 's') {
@@ -1307,7 +1440,11 @@ export default function App() {
         const noteKeys = settings.germanNoteNames ? /^[a-h]$/ : /^[a-g]$/;
         if (noteKeys.test(lower)) {
           event.preventDefault();
-          handleNoteKey(lower, false);
+          if (settings.germanNoteNames && typedPrefix === null) {
+            handleGermanNoteKey(lower);
+          } else {
+            handleNoteKey(lower, false);
+          }
           return;
         }
       }
@@ -1336,6 +1473,11 @@ export default function App() {
         if (event.key === '#' || lower === 's') {
           event.preventDefault();
           handleKeySignatureKey('', true);
+          return;
+        }
+        if (settings.germanNoteNames && typedPrefix === null && /^[a-h]$/.test(lower)) {
+          event.preventDefault();
+          handleGermanNoteKey(lower);
           return;
         }
         const keyKeys = settings.germanNoteNames ? /^[a-h]$/ : /^[a-g]$/;
@@ -1408,8 +1550,12 @@ export default function App() {
       <Sidebar
         activeCategory={settings.category}
         scheduleActive={view === 'schedule'}
+        settingsActive={view === 'settings'}
+        guideActive={view === 'guide'}
         onCategoryChange={handleCategoryChange}
         onScheduleClick={handleScheduleClick}
+        onSettingsClick={handleSettingsClick}
+        onGuideClick={handleGuideClick}
       />
 
       <div className="main">
@@ -1417,7 +1563,15 @@ export default function App() {
           <div className="topbar-left">
             <span className="topbar-kicker">Sight reading</span>
             <ChevronRight size={14} aria-hidden="true" />
-            <span className="topbar-current">{view === 'schedule' ? 'Schedule' : meta.label}</span>
+            <span className="topbar-current">
+              {view === 'schedule'
+                ? 'Schedule'
+                : view === 'settings'
+                  ? 'Global settings'
+                  : view === 'guide'
+                    ? 'Voicing guide'
+                    : meta.label}
+            </span>
           </div>
 
           <div className="topbar-right">
@@ -1491,7 +1645,38 @@ export default function App() {
         </header>
 
         <main className="content">
-          {view === 'schedule' ? (
+          {view === 'guide' ? (
+            <>
+              <div className="content-intro">
+                <div>
+                  <h1>Guitar voicing guide</h1>
+                  <p className="intro-text">
+                    See how shell, drop 2, drop 3, close voicings and close triads sit on the
+                    fretboard. Every dot marks a chord tone: R root, 3 third, 5 fifth and 7
+                    seventh.
+                  </p>
+                </div>
+              </div>
+              <VoicingGuidePage germanNoteNames={settings.germanNoteNames} />
+            </>
+          ) : view === 'settings' ? (
+            <>
+              <div className="content-intro">
+                <div>
+                  <h1>Global settings</h1>
+                  <p className="intro-text">
+                    Set how chord symbols look and how note names are written across every
+                    practice mode.
+                  </p>
+                </div>
+              </div>
+              <GlobalSettingsPage
+                settings={settings}
+                onChordSymbolStyleChange={handleChordSymbolStyleChange}
+                onGermanNoteNamesChange={handleGermanNoteNamesChange}
+              />
+            </>
+          ) : view === 'schedule' ? (
             <>
               <div className="content-intro">
                 <div>
@@ -1590,7 +1775,7 @@ export default function App() {
                 question={question}
                 selected={selected}
                 status={status}
-                typedPrefix={typedPrefix}
+                typedPrefix={typedPrefix ?? (germanBuffer || null)}
                 noteInput={settings.noteInput}
                 onNoteInputChange={handleNoteInputChange}
                 onChordSubmit={handleChordSymbolSubmit}
@@ -1684,9 +1869,8 @@ export default function App() {
               onDirectionChange={handleDirectionChange}
               onChordSetChange={handleChordSetChange}
               onChordPoolChange={handleChordPoolChange}
-              onChordSymbolStyleChange={handleChordSymbolStyleChange}
-              onGermanNoteNamesChange={handleGermanNoteNamesChange}
               onGuitarComplexityChange={handleGuitarComplexityChange}
+              onGuitarStyleChange={handleGuitarStyleChange}
               onMaxLedgerLinesChange={handleMaxLedgerLinesChange}
               onNoteAccidentalsChange={handleNoteAccidentalsChange}
               onAutoPlayChange={handleAutoPlayChange}

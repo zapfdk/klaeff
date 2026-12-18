@@ -24,10 +24,10 @@ import {
   normalizeIntervals,
   type ChordPool,
   type ChordSet,
-  type ChordSymbolStyle,
   type ClefSetting,
   type Direction,
   type GuitarComplexity,
+  type GuitarStyle,
   type IntervalId,
   type IntervalPresetId,
   type KeyFlavor,
@@ -37,8 +37,7 @@ import {
   type Settings,
 } from '../music/theory';
 import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS } from '../music/exercises';
-import { GUITAR_COMPLEXITIES } from '../music/guitar';
-import { CHORD_SYMBOL_SETTING_ROWS } from '../music/chordSymbols';
+import { GUITAR_COMPLEXITIES, GUITAR_STYLES } from '../music/guitar';
 
 interface SettingsPanelProps {
   settings: Settings;
@@ -55,9 +54,8 @@ interface SettingsPanelProps {
   onDirectionChange: (direction: Direction) => void;
   onChordSetChange: (chordSet: ChordSet) => void;
   onChordPoolChange: (pool: ChordPool) => void;
-  onChordSymbolStyleChange: (style: ChordSymbolStyle) => void;
-  onGermanNoteNamesChange: (value: boolean) => void;
   onGuitarComplexityChange: (complexity: GuitarComplexity) => void;
+  onGuitarStyleChange: (style: GuitarStyle) => void;
   onMaxLedgerLinesChange: (lines: number) => void;
   onNoteAccidentalsChange: (value: boolean) => void;
   onAutoPlayChange: (value: boolean) => void;
@@ -120,9 +118,8 @@ export function SettingsPanel({
   onDirectionChange,
   onChordSetChange,
   onChordPoolChange,
-  onChordSymbolStyleChange,
-  onGermanNoteNamesChange,
   onGuitarComplexityChange,
+  onGuitarStyleChange,
   onMaxLedgerLinesChange,
   onNoteAccidentalsChange,
   onAutoPlayChange,
@@ -603,32 +600,68 @@ export function SettingsPanel({
       {category === 'guitar-voicings' && (
         <section className="setting-group">
           <div className="setting-label-row">
-            <span className="setting-label">Chord complexity</span>
+            <span className="setting-label">Voicing style</span>
             <span>
-              {GUITAR_COMPLEXITIES.find((item) => item.id === settings.guitarComplexity)?.label ??
-                'Triads'}
+              {GUITAR_STYLES.find((item) => item.id === settings.guitarStyle)?.label ??
+                'Any voicing'}
             </span>
           </div>
 
-          <div className="segmented three" role="group" aria-label="Chord complexity">
-            {GUITAR_COMPLEXITIES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={settings.guitarComplexity === item.id ? 'is-active' : ''}
-                onClick={() => onGuitarComplexityChange(item.id)}
-                aria-pressed={settings.guitarComplexity === item.id}
-                title={item.description}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="select-wrap">
+            <select
+              value={settings.guitarStyle}
+              onChange={(event) => onGuitarStyleChange(event.target.value as GuitarStyle)}
+              aria-label="Voicing style"
+            >
+              {GUITAR_STYLES.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={16} aria-hidden="true" />
           </div>
 
           <p className="setting-help">
-            {GUITAR_COMPLEXITIES.find((item) => item.id === settings.guitarComplexity)
-              ?.description ?? ''}
+            {GUITAR_STYLES.find((item) => item.id === settings.guitarStyle)?.description ?? ''}
           </p>
+
+          {settings.guitarStyle === 'any' ? (
+            <>
+              <div className="setting-label-row rhythm-option-row">
+                <span className="setting-label">Chord complexity</span>
+                <span>
+                  {GUITAR_COMPLEXITIES.find((item) => item.id === settings.guitarComplexity)
+                    ?.label ?? 'Triads'}
+                </span>
+              </div>
+
+              <div className="segmented three" role="group" aria-label="Chord complexity">
+                {GUITAR_COMPLEXITIES.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={settings.guitarComplexity === item.id ? 'is-active' : ''}
+                    onClick={() => onGuitarComplexityChange(item.id)}
+                    aria-pressed={settings.guitarComplexity === item.id}
+                    title={item.description}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              <p className="setting-help">
+                {GUITAR_COMPLEXITIES.find((item) => item.id === settings.guitarComplexity)
+                  ?.description ?? ''}
+              </p>
+            </>
+          ) : (
+            <p className="setting-help">
+              {GUITAR_STYLES.find((item) => item.id === settings.guitarStyle)?.chordTypes} Open
+              the Voicing guide to see fretboard examples with marked chord tones.
+            </p>
+          )}
         </section>
       )}
 
@@ -717,63 +750,6 @@ export function SettingsPanel({
           </div>
         </section>
       )}
-
-      <section className="setting-group global-settings">
-        <div className="setting-label-row">
-          <span className="setting-label">Global settings</span>
-          <span>Symbols &amp; names</span>
-        </div>
-        <p className="setting-help">
-          Choose how chord types look in symbols. This applies to Chords, Guitar voicings,
-          answer choices, feedback, key names and weak spots.
-        </p>
-
-        <div className="chord-symbol-grid">
-          {CHORD_SYMBOL_SETTING_ROWS.map((row) => (
-            <label key={row.key} className="chord-symbol-field" title={row.help}>
-              <span>{row.label}</span>
-              <select
-                value={settings.chordSymbolStyle[row.key]}
-                onChange={(event) =>
-                  onChordSymbolStyleChange({
-                    ...settings.chordSymbolStyle,
-                    [row.key]: event.target.value,
-                  } as ChordSymbolStyle)
-                }
-                aria-label={`${row.label} chord symbol`}
-              >
-                {row.options.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
-        </div>
-
-        <div className="toggle-list global-toggle-list">
-          <div className="toggle-row">
-            <div>
-              <p className="toggle-title">German note names</p>
-              <p className="toggle-desc">
-                Use H for B natural and B for B♭. Applies to notes, keys and chords in every
-                mode.
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.germanNoteNames}
-              aria-label="German note names"
-              className={`switch ${settings.germanNoteNames ? 'is-on' : ''}`}
-              onClick={() => onGermanNoteNamesChange(!settings.germanNoteNames)}
-            >
-              <span />
-            </button>
-          </div>
-        </div>
-      </section>
 
       <section className="setting-group">
         <div className="setting-label-row">

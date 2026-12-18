@@ -11,7 +11,7 @@ import {
   type TrainingSchedule,
 } from '../music/schedule';
 import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS, categoryInfo } from '../music/exercises';
-import { GUITAR_COMPLEXITIES } from '../music/guitar';
+import { GUITAR_COMPLEXITIES, GUITAR_STYLES } from '../music/guitar';
 import {
   LEDGER_LINE_OPTIONS,
   PRESETS,
@@ -22,6 +22,7 @@ import {
   type ClefSetting,
   type Direction,
   type GuitarComplexity,
+  type GuitarStyle,
   type IntervalPresetId,
   type KeyFlavor,
   type KeyMode,
@@ -446,23 +447,44 @@ export function SchedulePage({
         );
       case 'guitar-voicings':
         return (
-          <label className="schedule-field">
-            <span>Chord complexity</span>
-            <select
-              value={options.guitarComplexity ?? 'triads'}
-              onChange={(event) =>
-                changeOptions('guitar-voicings', {
-                  guitarComplexity: event.target.value as GuitarComplexity,
-                })
-              }
-            >
-              {GUITAR_COMPLEXITIES.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <>
+            <label className="schedule-field">
+              <span>Voicing style</span>
+              <select
+                value={options.guitarStyle ?? 'any'}
+                onChange={(event) =>
+                  changeOptions('guitar-voicings', {
+                    guitarStyle: event.target.value as GuitarStyle,
+                  })
+                }
+              >
+                {GUITAR_STYLES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(options.guitarStyle ?? 'any') === 'any' && (
+              <label className="schedule-field">
+                <span>Chord complexity</span>
+                <select
+                  value={options.guitarComplexity ?? 'triads'}
+                  onChange={(event) =>
+                    changeOptions('guitar-voicings', {
+                      guitarComplexity: event.target.value as GuitarComplexity,
+                    })
+                  }
+                >
+                  {GUITAR_COMPLEXITIES.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </>
         );
       default:
         return (
@@ -529,6 +551,56 @@ export function SchedulePage({
           </div>
         </section>
       )}
+
+      <section className="schedule-card templates-card">
+        <div className="schedule-card-head">
+          <div>
+            <p className="schedule-eyebrow">Quick start</p>
+            <h2>Pick a template</h2>
+          </div>
+          <Sparkles size={20} aria-hidden="true" />
+        </div>
+        <p className="schedule-help">
+          Pick a template to fill in modes, times and options at once. You can change anything
+          after you pick it.
+        </p>
+        <div className="template-grid">
+          {SCHEDULE_TEMPLATES.map((template) => {
+            const active = schedule.templateId === template.id;
+            return (
+              <article key={template.id} className={`template-card ${active ? 'is-active' : ''}`}>
+                <div className="template-card-top">
+                  <span className="template-level">{template.level}</span>
+                  <span className="template-duration">{template.sessionMinutes} min</span>
+                </div>
+                <h3>{template.name}</h3>
+                <p className="template-focus">{template.focus}</p>
+                <p className="template-description">{template.description}</p>
+                <ul className="template-modes">
+                  {template.modes.map((mode) => (
+                    <li key={mode.category}>
+                      {mode.minutes} min {categoryInfo(mode.category).label}
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  className={`template-use ${active ? 'is-active' : ''}`}
+                  onClick={() => onUseTemplate(template)}
+                >
+                  {active ? (
+                    <>
+                      <Check size={15} aria-hidden="true" /> In use
+                    </>
+                  ) : (
+                    'Use template'
+                  )}
+                </button>
+              </article>
+            );
+          })}
+        </div>
+      </section>
 
       <section className="schedule-card">
         <div className="schedule-card-head">
@@ -636,55 +708,6 @@ export function SchedulePage({
               ? 'Pick at least one mode to start.'
               : `Plays ${enabledModes.length} mode${enabledModes.length === 1 ? '' : 's'} for ${schedule.sessionMinutes} min.`}
           </span>
-        </div>
-      </section>
-
-      <section className="schedule-card">
-        <div className="schedule-card-head">
-          <div>
-            <p className="schedule-eyebrow">Templates</p>
-            <h2>Pick a starting point</h2>
-          </div>
-          <Sparkles size={20} aria-hidden="true" />
-        </div>
-        <p className="schedule-help">
-          A template fills in modes, times and options. You can change anything after you pick it.
-        </p>
-        <div className="template-grid">
-          {SCHEDULE_TEMPLATES.map((template) => {
-            const active = schedule.templateId === template.id;
-            return (
-              <article key={template.id} className={`template-card ${active ? 'is-active' : ''}`}>
-                <div className="template-card-top">
-                  <span className="template-level">{template.level}</span>
-                  <span className="template-duration">{template.sessionMinutes} min</span>
-                </div>
-                <h3>{template.name}</h3>
-                <p className="template-focus">{template.focus}</p>
-                <p className="template-description">{template.description}</p>
-                <ul className="template-modes">
-                  {template.modes.map((mode) => (
-                    <li key={mode.category}>
-                      {mode.minutes} min {categoryInfo(mode.category).label}
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  className={`template-use ${active ? 'is-active' : ''}`}
-                  onClick={() => onUseTemplate(template)}
-                >
-                  {active ? (
-                    <>
-                      <Check size={15} aria-hidden="true" /> In use
-                    </>
-                  ) : (
-                    'Use template'
-                  )}
-                </button>
-              </article>
-            );
-          })}
         </div>
       </section>
 

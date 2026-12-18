@@ -11,6 +11,7 @@ import {
   displayKeyName,
   displayKeySignature,
   displayNoteName,
+  germanNoteRoot,
   getKey,
   guitarPlayableMidis,
   keysForFlavor,
@@ -54,8 +55,12 @@ import {
 } from '../src/music/reminder';
 import {
   GUITAR_CHORD_DEFS,
+  GUITAR_ROOTS,
+  GUITAR_STYLES,
   chordsForComplexity,
   evaluateGuitarVoicing,
+  findGuitarStyleVoicing,
+  guitarChordsForStyle,
   requiredToneLabels,
 } from '../src/music/guitar';
 import {
@@ -776,7 +781,7 @@ describe('guitar voicings', () => {
     ]);
   });
 
-  it('checks fret span, bass note and barre playability', () => {
+  it('checks fret span and barre playability and allows inversions', () => {
     const wide = evaluateGuitarVoicing(rootC, chordDef('major'), [
       { stringIndex: 5, fret: 8 },
       { stringIndex: 4, fret: 12 },
@@ -789,7 +794,8 @@ describe('guitar voicings', () => {
       { stringIndex: 4, fret: 3 },
       { stringIndex: 3, fret: 5 },
     ]);
-    expect(thirdInBass.issues.some((issue) => issue.includes('lowest note should be the root or fifth'))).toBe(true);
+    expect(thirdInBass.valid).toBe(true);
+    expect(thirdInBass.notes[0].role).toBe('third');
 
     const noBarre = evaluateGuitarVoicing(rootC, chordDef('major'), [
       { stringIndex: 5, fret: 1 },
@@ -815,6 +821,156 @@ describe('guitar voicings', () => {
       expect(question.chordSymbol).toBe(`${question.root.name}${question.chord.symbol}`);
       expect(question.options).toEqual([]);
       expect(question.complexity).toBe(complexity);
+    }
+  });
+
+  it('checks shell, drop 2, drop 3, close and close triad styles', () => {
+    const root = (name: string) => GUITAR_ROOTS.find((item) => item.name === name)!;
+    const examples = [
+      {
+        style: 'shell' as const,
+        root: root('C'),
+        chord: chordDef('maj7'),
+        voicing: [
+          { stringIndex: 4, fret: 3 },
+          { stringIndex: 3, fret: 2 },
+          { stringIndex: 2, fret: 4 },
+        ],
+      },
+      {
+        style: 'drop2' as const,
+        root: root('C'),
+        chord: chordDef('maj7'),
+        voicing: [
+          { stringIndex: 3, fret: 5 },
+          { stringIndex: 2, fret: 5 },
+          { stringIndex: 1, fret: 5 },
+          { stringIndex: 0, fret: 7 },
+        ],
+      },
+      {
+        style: 'drop3' as const,
+        root: root('C'),
+        chord: chordDef('maj7'),
+        voicing: [
+          { stringIndex: 4, fret: 3 },
+          { stringIndex: 2, fret: 4 },
+          { stringIndex: 1, fret: 5 },
+          { stringIndex: 0, fret: 3 },
+        ],
+      },
+      {
+        style: 'close' as const,
+        root: root('F'),
+        chord: chordDef('maj7'),
+        voicing: [
+          { stringIndex: 3, fret: 3 },
+          { stringIndex: 2, fret: 2 },
+          { stringIndex: 1, fret: 1 },
+          { stringIndex: 0, fret: 0 },
+        ],
+      },
+      {
+        style: 'triad' as const,
+        root: root('C'),
+        chord: chordDef('major'),
+        voicing: [
+          { stringIndex: 2, fret: 5 },
+          { stringIndex: 1, fret: 5 },
+          { stringIndex: 0, fret: 3 },
+        ],
+      },
+    ];
+
+    for (const example of examples) {
+      const result = evaluateGuitarVoicing(
+        example.root,
+        example.chord,
+        example.voicing,
+        DEFAULT_CHORD_SYMBOL_STYLE,
+        true,
+        example.style,
+      );
+      expect(result.valid, example.style).toBe(true);
+      expect(result.issues, example.style).toEqual([]);
+      expect(result.notes.every((note) => note.role !== undefined)).toBe(true);
+    }
+
+    const cMajorShell = evaluateGuitarVoicing(
+      root('C'),
+      chordDef('maj7'),
+      examples[1].voicing,
+      DEFAULT_CHORD_SYMBOL_STYLE,
+      false,
+      'shell',
+    );
+    expect(cMajorShell.valid).toBe(false);
+    expect(cMajorShell.issues.some((issue) => issue.includes('Shell voicings need exactly three notes'))).toBe(true);
+
+    const wrongStrings = evaluateGuitarVoicing(
+      root('D'),
+      chordDef('min7'),
+      [
+        { stringIndex: 4, fret: 5 },
+        { stringIndex: 2, fret: 2 },
+        { stringIndex: 1, fret: 1 },
+        { stringIndex: 0, fret: 1 },
+      ],
+      DEFAULT_CHORD_SYMBOL_STYLE,
+      false,
+      'drop2',
+    );
+    expect(wrongStrings.valid).toBe(false);
+    expect(wrongStrings.issues.some((issue) => issue.includes('neighbouring strings'))).toBe(true);
+
+    const styled = applyModeOptions(settings(), 'guitar-voicings', { guitarStyle: 'drop2' });
+    expect(styled.guitarStyle).toBe('drop2');
+    expect(defaultModeOptions('guitar-voicings', styled).guitarStyle).toBe('drop2');
+    const sanitized = sanitizeSchedule({
+      id: 'styled',
+      name: 'Styled',
+      sessionMinutes: 5,
+      modes: [
+        {
+          category: 'guitar-voicings',
+          minutes: 5,
+          options: { guitarComplexity: 'triads', guitarStyle: 'drop3' },
+        },
+      ],
+    });
+    expect(sanitized?.modes[0].options.guitarStyle).toBe('drop3');
+  });
+
+  it('offers viable shapes and questions for every style', () => {
+    for (const style of GUITAR_STYLES) {
+      if (style.id === 'any') continue;
+      const chords = guitarChordsForStyle(style.id);
+      expect(chords.length).toBeGreaterThan(0);
+      for (const root of GUITAR_ROOTS) {
+        for (const chord of chords) {
+          const found = findGuitarStyleVoicing(root, chord, style.id);
+          if (!found) continue;
+          const result = evaluateGuitarVoicing(
+            root,
+            chord,
+            found,
+            DEFAULT_CHORD_SYMBOL_STYLE,
+            false,
+            style.id,
+          );
+          expect(result.valid).toBe(true);
+        }
+      }
+      for (let index = 0; index < 6; index += 1) {
+        const question = generateQuestion(
+          settings({ category: 'guitar-voicings', guitarStyle: style.id }),
+        );
+        expect(question.category).toBe('guitar-voicings');
+        if (question.category !== 'guitar-voicings') continue;
+        expect(question.style).toBe(style.id);
+        expect(question.metaLine).toContain(style.label);
+        expect(findGuitarStyleVoicing(question.root, question.chord, style.id)).not.toBeNull();
+      }
     }
   });
 });
@@ -968,8 +1124,23 @@ describe('german note names', () => {
   it('uses German roots in chord symbols and typed chord input', () => {
     expect(parseChordInput('Hm7', true)).toEqual({ root: 'B', quality: 'min7' });
     expect(parseChordInput('Bm7', true)).toEqual({ root: 'B♭', quality: 'min7' });
+    expect(parseChordInput('Cism7', true)).toEqual({ root: 'C♯', quality: 'min7' });
+    expect(parseChordInput('cis7', true)).toEqual({ root: 'C♯', quality: 'dom7' });
+    expect(parseChordInput('Gesmaj7', true)).toEqual({ root: 'G♭', quality: 'maj7' });
+    expect(parseChordInput('es7', true)).toEqual({ root: 'E♭', quality: 'dom7' });
+    expect(parseChordInput('Asm7', true)).toEqual({ root: 'A♭', quality: 'min7' });
+    expect(parseChordInput('Fis', true)).toEqual({ root: 'F♯', quality: 'major' });
+    expect(parseChordInput('Des7', true)).toEqual({ root: 'D♭', quality: 'dom7' });
+    expect(parseChordInput('Dis7', true)).toEqual({ root: 'D♯', quality: 'dom7' });
+    expect(parseChordInput('Cis7')).toBeNull();
+    expect(parseChordInput('Ges7')).toBeNull();
     expect(parseChordInput('Hm7')).toBeNull();
     expect(parseChordInput('Hmaj7')).toBeNull();
+    expect(germanNoteRoot('cis')).toBe('C♯');
+    expect(germanNoteRoot('ges')).toBe('G♭');
+    expect(germanNoteRoot('as')).toBe('A♭');
+    expect(germanNoteRoot('h')).toBe('B');
+    expect(germanNoteRoot('b')).toBe('B♭');
 
     let sawBFlatRoot = false;
     for (let i = 0; i < 80; i += 1) {

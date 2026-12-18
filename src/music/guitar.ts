@@ -4,6 +4,7 @@ import {
   displayNoteName,
   type ChordSymbolStyle,
   type GuitarComplexity,
+  type GuitarStyle,
 } from './theory';
 import { formatChordSuffix, type ChordSuffixId } from './chordSymbols';
 
@@ -74,6 +75,66 @@ export const GUITAR_COMPLEXITY_LABELS: Record<GuitarComplexity, string> = {
   triads: 'Triads',
   sevenths: '7th chords',
   extensions: 'Extensions',
+};
+
+export const GUITAR_STYLES: {
+  id: GuitarStyle;
+  label: string;
+  description: string;
+  rule: string;
+  chordTypes: string;
+}[] = [
+  {
+    id: 'any',
+    label: 'Any voicing',
+    description: 'Play any playable, musical voicing. The chord complexity setting decides the chord types.',
+    rule: 'Any playable voicing that follows the chord-tone, span and finger rules.',
+    chordTypes: 'Uses the Chord complexity setting.',
+  },
+  {
+    id: 'shell',
+    label: 'Shell voicing',
+    description: 'Three notes only: root, 3rd and 7th. Leave out the 5th and put the root in the bass.',
+    rule: 'Play exactly three notes: root, 3rd and 7th. Leave out the 5th. The root is the lowest note.',
+    chordTypes: 'Uses dominant, major and minor seventh chords.',
+  },
+  {
+    id: 'drop2',
+    label: 'Drop 2',
+    description: 'Four chord tones on four neighbouring strings. Take a close voicing and drop the second-highest note by an octave.',
+    rule: 'Play all four chord tones on four neighbouring strings in drop 2 order. The second-highest note of a close voicing drops one octave.',
+    chordTypes: 'Uses seventh chords: dominant, major, minor, half-diminished and diminished.',
+  },
+  {
+    id: 'drop3',
+    label: 'Drop 3',
+    description: 'Four chord tones with the bass on string 6 or 5, one skipped string, then three notes on the next strings.',
+    rule: 'Take a close voicing and drop the third-highest note by an octave. Play the bass on string 6 or 5, skip one string, then play three notes on the next strings.',
+    chordTypes: 'Uses seventh chords: dominant, major, minor, half-diminished and diminished.',
+  },
+  {
+    id: 'close',
+    label: 'Close voicing',
+    description: 'Four chord tones in close position, all within one octave, on four neighbouring strings.',
+    rule: 'Play all four chord tones within one octave in close position on four neighbouring strings.',
+    chordTypes: 'Uses seventh chords: dominant, major, minor, half-diminished and diminished.',
+  },
+  {
+    id: 'triad',
+    label: 'Close triad',
+    description: 'Three chord tones in close position on three neighbouring strings.',
+    rule: 'Play all three chord tones in close position within one octave on three neighbouring strings.',
+    chordTypes: 'Uses major, minor, diminished and augmented triads.',
+  },
+];
+
+export const GUITAR_STYLE_LABELS: Record<GuitarStyle, string> = {
+  any: 'Any voicing',
+  shell: 'Shell voicing',
+  drop2: 'Drop 2',
+  drop3: 'Drop 3',
+  close: 'Close voicing',
+  triad: 'Close triad',
 };
 
 export const GUITAR_ROOTS: GuitarRoot[] = [
@@ -321,22 +382,200 @@ export function chordsForComplexity(complexity: GuitarComplexity): GuitarChordDe
   return GUITAR_CHORD_DEFS.filter((chord) => COMPLEXITY_RANK[chord.complexity] <= max);
 }
 
+export function guitarChordsForStyle(guitarStyle: GuitarStyle): GuitarChordDef[] {
+  if (guitarStyle === 'any') return GUITAR_CHORD_DEFS;
+  if (guitarStyle === 'shell') {
+    return GUITAR_CHORD_DEFS.filter(
+      (chord) => chord.id === 'dom7' || chord.id === 'maj7' || chord.id === 'min7',
+    );
+  }
+  if (guitarStyle === 'triad') {
+    return GUITAR_CHORD_DEFS.filter((chord) => chord.complexity === 'triads');
+  }
+  return GUITAR_CHORD_DEFS.filter(
+    (chord) => chord.complexity === 'sevenths',
+  );
+}
+
+const STYLE_TONE_ORDER: GuitarToneRole[] = ['root', 'third', 'fifth', 'seventh'];
+
+function styleToneSemitones(chord: GuitarChordDef, count: 3 | 4): number[] | null {
+  const roles = STYLE_TONE_ORDER.slice(0, count);
+  const byRole = new Map(chord.tones.map((item) => [item.role, item.semitone]));
+  const values = roles.map((role) => byRole.get(role));
+  if (values.some((value) => value === undefined)) return null;
+  return values as number[];
+}
+
+function closeInversions(tones: number[]): number[][] {
+  const patterns: number[][] = [];
+  for (let inversion = 0; inversion < tones.length; inversion += 1) {
+    const close = tones
+      .map((value, index) => (index < inversion ? value + 12 : value))
+      .sort((a, b) => a - b);
+    patterns.push(close);
+  }
+  return patterns;
+}
+
+function normalizeOffsets(offsets: number[]): number[] {
+  const min = offsets[0];
+  return offsets.map((value) => value - min);
+}
+
+function dropPattern(close: number[], dropFromTop: 2 | 3): number[] {
+  const dropped = [...close];
+  dropped[dropped.length - dropFromTop] -= 12;
+  dropped.sort((a, b) => a - b);
+  return normalizeOffsets(dropped);
+}
+
+type FourNoteStyle = 'drop2' | 'drop3' | 'close';
+
+function styleOffsetPatterns(style: FourNoteStyle | 'triad', tones: number[]): number[][] {
+  if (style === 'triad') return closeInversions(tones).map(normalizeOffsets);
+  if (style === 'close') return closeInversions(tones).map(normalizeOffsets);
+  if (style === 'drop2') return closeInversions(tones).map((close) => dropPattern(close, 2));
+  return closeInversions(tones).map((close) => dropPattern(close, 3));
+}
+
+function sortedStringIndices(notes: EvaluatedGuitarNote[]): number[] {
+  return notes.map((note) => note.stringIndex).sort((a, b) => a - b);
+}
+
+function isConsecutiveStrings(indices: number[]): boolean {
+  return indices.every((value, index) => index === 0 || value === indices[index - 1] + 1);
+}
+
+function sameOffsets(a: number[], b: number[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+function evaluateGuitarStyle(
+  chord: GuitarChordDef,
+  notes: EvaluatedGuitarNote[],
+  guitarStyle: GuitarStyle,
+): string[] {
+  if (guitarStyle === 'any') return [];
+  const issues: string[] = [];
+
+  if (guitarStyle === 'shell') {
+    const roles = notes.map((note) => note.role);
+    const exactlyShell =
+      notes.length === 3 &&
+      roles.includes('root') &&
+      roles.includes('third') &&
+      roles.includes('seventh') &&
+      !roles.includes('fifth');
+    if (!exactlyShell) {
+      issues.push('Shell voicings need exactly three notes: root, 3rd and 7th. Leave out the 5th.');
+    }
+    if (notes[0]?.role !== 'root') {
+      issues.push('Shell voicings put the root in the bass.');
+    }
+    return issues;
+  }
+
+  if (guitarStyle === 'triad') {
+    const tones = styleToneSemitones(chord, 3);
+    const roles = new Set(notes.map((note) => note.role));
+    if (
+      notes.length !== 3 ||
+      !tones ||
+      !roles.has('root') ||
+      !roles.has('third') ||
+      !roles.has('fifth')
+    ) {
+      issues.push('Close triads need exactly three chord tones: root, 3rd and 5th.');
+      return issues;
+    }
+    const offsets = notes.map((note) => note.midi - notes[0].midi);
+    const patterns = styleOffsetPatterns('triad', tones);
+    if (!patterns.some((pattern) => sameOffsets(pattern, offsets))) {
+      issues.push('Not a close triad. Keep the three chord tones within one octave in thirds.');
+    }
+    const indices = sortedStringIndices(notes);
+    if (indices.length !== 3 || !isConsecutiveStrings(indices)) {
+      issues.push('Play close triads on three neighbouring strings.');
+    }
+    return issues;
+  }
+
+  const label = guitarStyle === 'drop2' ? 'Drop 2' : guitarStyle === 'drop3' ? 'Drop 3' : 'Close';
+  const tones = styleToneSemitones(chord, 4);
+  const roles = new Set(notes.map((note) => note.role));
+  if (
+    notes.length !== 4 ||
+    !tones ||
+    !roles.has('root') ||
+    !roles.has('third') ||
+    !roles.has('fifth') ||
+    !roles.has('seventh')
+  ) {
+    issues.push(`${label} voicings need all four chord tones: root, 3rd, 5th and 7th.`);
+    return issues;
+  }
+  const offsets = notes.map((note) => note.midi - notes[0].midi);
+  const patterns = styleOffsetPatterns(guitarStyle, tones);
+  if (!patterns.some((pattern) => sameOffsets(pattern, offsets))) {
+    issues.push(
+      guitarStyle === 'drop2'
+        ? 'Not a drop 2 voicing. Lower the second-highest note of a close voicing by an octave.'
+        : guitarStyle === 'drop3'
+          ? 'Not a drop 3 voicing. Lower the third-highest note of a close voicing by an octave.'
+          : 'Not a close voicing. Keep all four chord tones within one octave.',
+    );
+  }
+  const indices = sortedStringIndices(notes);
+  if (guitarStyle === 'drop3') {
+    const key = indices.join(',');
+    if (key !== '1,2,3,5' && key !== '0,1,2,4') {
+      issues.push(
+        'Play drop 3 voicings with the bass on string 6 or 5, skip one string, then play three notes on the next strings.',
+      );
+    }
+  } else if (indices.length !== 4 || !isConsecutiveStrings(indices)) {
+    issues.push(
+      guitarStyle === 'drop2'
+        ? 'Play drop 2 voicings on four neighbouring strings.'
+        : 'Play close voicings on four neighbouring strings.',
+    );
+  }
+  return issues;
+}
+
 export function pickGuitarQuestion(
   complexity: GuitarComplexity,
   previousSymbol: string | null = null,
   style: ChordSymbolStyle = DEFAULT_CHORD_SYMBOL_STYLE,
   germanNoteNames = false,
+  guitarStyle: GuitarStyle = 'any',
 ): { root: GuitarRoot; chord: GuitarChordDef; chordSymbol: string } {
-  const chords = chordsForComplexity(complexity);
-  let root = GUITAR_ROOTS[Math.floor(Math.random() * GUITAR_ROOTS.length)];
-  let chord = chords[Math.floor(Math.random() * chords.length)];
-  let chordSymbol = guitarChordSymbol(root, chord, style, germanNoteNames);
-  for (let tries = 0; tries < 20 && chordSymbol === previousSymbol; tries += 1) {
-    root = GUITAR_ROOTS[Math.floor(Math.random() * GUITAR_ROOTS.length)];
-    chord = chords[Math.floor(Math.random() * chords.length)];
-    chordSymbol = guitarChordSymbol(root, chord, style, germanNoteNames);
+  const chords =
+    guitarStyle === 'any' ? chordsForComplexity(complexity) : guitarChordsForStyle(guitarStyle);
+  const randomPick = () => ({
+    root: GUITAR_ROOTS[Math.floor(Math.random() * GUITAR_ROOTS.length)],
+    chord: chords[Math.floor(Math.random() * chords.length)],
+  });
+  let picked = randomPick();
+  let chordSymbol = guitarChordSymbol(picked.root, picked.chord, style, germanNoteNames);
+  const viable = (root: GuitarRoot, chord: GuitarChordDef) =>
+    guitarStyle === 'any' || findGuitarStyleVoicing(root, chord, guitarStyle) !== null;
+
+  for (let tries = 0; tries < 60; tries += 1) {
+    if (!viable(picked.root, picked.chord)) {
+      picked = randomPick();
+      chordSymbol = guitarChordSymbol(picked.root, picked.chord, style, germanNoteNames);
+      continue;
+    }
+    if (chordSymbol === previousSymbol && tries < 40) {
+      picked = randomPick();
+      chordSymbol = guitarChordSymbol(picked.root, picked.chord, style, germanNoteNames);
+      continue;
+    }
+    break;
   }
-  return { root, chord, chordSymbol };
+  return { ...picked, chordSymbol };
 }
 
 const SHARP_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
@@ -430,6 +669,7 @@ export function evaluateGuitarVoicing(
   voicing: GuitarVoicingNote[],
   style: ChordSymbolStyle = DEFAULT_CHORD_SYMBOL_STYLE,
   germanNoteNames = false,
+  guitarStyle: GuitarStyle = 'any',
 ): GuitarVoicingResult {
   const symbol = guitarChordSymbol(root, chord, style, germanNoteNames);
   const useFlats = root.name.includes('♭') || chord.symbol.includes('♭');
@@ -522,12 +762,8 @@ export function evaluateGuitarVoicing(
     }
   }
 
-  const bass = notes[0];
-  const fifth = chord.tones.find((entry) => entry.role === 'fifth');
-  const bassAllowed =
-    bass.pc === root.pc || (fifth !== undefined && bass.pc === (root.pc + fifth.semitone) % 12);
-  if (toneByPc.has(bass.pc) && !bassAllowed) {
-    issues.push(`The lowest note should be the root or fifth of ${symbol}.`);
+  if (guitarStyle !== 'any') {
+    issues.push(...evaluateGuitarStyle(chord, notes, guitarStyle));
   }
 
   const fretted = notes.filter((note) => note.fret > 0);
@@ -552,4 +788,95 @@ export function evaluateGuitarVoicing(
   }
 
   return { valid: issues.length === 0, issues, notes };
+}
+
+const styleVoicingCache = new Map<string, GuitarVoicingNote[] | null>();
+
+function styleStringSets(guitarStyle: GuitarStyle): number[][] {
+  if (guitarStyle === 'shell') {
+    const sets: number[][] = [];
+    for (let a = 0; a < 6; a += 1) {
+      for (let b = a + 1; b < 6; b += 1) {
+        for (let c = b + 1; c < 6; c += 1) {
+          sets.push([a, b, c]);
+        }
+      }
+    }
+    return sets;
+  }
+  if (guitarStyle === 'drop3') return [[1, 2, 3, 5], [0, 1, 2, 4]];
+  if (guitarStyle === 'triad') return [[0, 1, 2], [1, 2, 3], [2, 3, 4], [3, 4, 5]];
+  return [[0, 1, 2, 3], [1, 2, 3, 4], [2, 3, 4, 5]];
+}
+
+// Find a playable shape for a required voicing style. Used to make sure each
+// generated question has at least one valid answer.
+export function findGuitarStyleVoicing(
+  root: GuitarRoot,
+  chord: GuitarChordDef,
+  guitarStyle: GuitarStyle,
+): GuitarVoicingNote[] | null {
+  if (guitarStyle === 'any') return null;
+  const cacheKey = `${guitarStyle}-${root.pc}-${chord.id}`;
+  if (styleVoicingCache.has(cacheKey)) return styleVoicingCache.get(cacheKey) ?? null;
+
+  const allowedRoles =
+    guitarStyle === 'shell'
+      ? new Set<GuitarToneRole>(['root', 'third', 'seventh'])
+      : null;
+  const chordFrets: { fret: number; role: GuitarToneRole }[][] = [];
+  for (let stringIndex = 0; stringIndex < GUITAR_STRINGS.length; stringIndex += 1) {
+    const options: { fret: number; role: GuitarToneRole }[] = [];
+    for (const tone of chord.tones) {
+      if (allowedRoles && !allowedRoles.has(tone.role)) continue;
+      const pc = (root.pc + tone.semitone) % 12;
+      for (let fret = 0; fret <= 12; fret += 1) {
+        if (((GUITAR_STRINGS[stringIndex].openMidi + fret) % 12) === pc) {
+          options.push({ fret, role: tone.role });
+        }
+      }
+    }
+    options.sort((a, b) => a.fret - b.fret);
+    chordFrets.push(options);
+  }
+
+  let found: GuitarVoicingNote[] | null = null;
+  const current: GuitarVoicingNote[] = [];
+  for (const stringSet of styleStringSets(guitarStyle)) {
+    const search = (position: number, minFret: number | null, maxFret: number | null): boolean => {
+      if (position === stringSet.length) {
+        const result = evaluateGuitarVoicing(
+          root,
+          chord,
+          current,
+          DEFAULT_CHORD_SYMBOL_STYLE,
+          false,
+          guitarStyle,
+        );
+        if (result.valid) {
+          found = current.map((note) => ({ ...note }));
+          return true;
+        }
+        return false;
+      }
+      const stringIndex = stringSet[position];
+      for (const option of chordFrets[stringIndex]) {
+        let nextMin = minFret;
+        let nextMax = maxFret;
+        if (option.fret > 0) {
+          nextMin = nextMin === null ? option.fret : Math.min(nextMin, option.fret);
+          nextMax = nextMax === null ? option.fret : Math.max(nextMax, option.fret);
+          if (nextMax - nextMin > 3) continue;
+        }
+        current.push({ stringIndex, fret: option.fret });
+        if (search(position + 1, nextMin, nextMax)) return true;
+        current.pop();
+      }
+      return false;
+    };
+    if (search(0, null, null)) break;
+  }
+
+  styleVoicingCache.set(cacheKey, found);
+  return found;
 }

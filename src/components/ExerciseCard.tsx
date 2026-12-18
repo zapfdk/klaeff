@@ -14,7 +14,11 @@ import {
 import type { PlayMode } from '../music/audio';
 import { categoryInfo, hasAudio, type Question } from '../music/exercises';
 import { CLEFS, displayKeyName, type NoteInputMode } from '../music/theory';
-import { GUITAR_COMPLEXITY_LABELS, type GuitarVoicingNote } from '../music/guitar';
+import {
+  GUITAR_COMPLEXITY_LABELS,
+  GUITAR_STYLE_LABELS,
+  type GuitarVoicingNote,
+} from '../music/guitar';
 import { GuitarVoicingInput } from './GuitarVoicingInput';
 import { AudioInput, MidiInput } from './LiveInputs';
 import { FretboardInput, PianoInput } from './NoteInputs';
@@ -148,7 +152,9 @@ export function ExerciseCard({
           <div className="exercise-meta">
             <span className="meta-chip">
               <Guitar size={14} aria-hidden="true" />
-              {GUITAR_COMPLEXITY_LABELS[question.complexity]}
+              {question.style !== 'any'
+                ? GUITAR_STYLE_LABELS[question.style]
+                : GUITAR_COMPLEXITY_LABELS[question.complexity]}
             </span>
             <span className="meta-chip">Standard tuning</span>
             <button type="button" className="ghost-button" onClick={onSkip}>
@@ -440,7 +446,8 @@ export function ExerciseCard({
               {question.germanNoteNames ? (
                 <>
                   Type the note name to answer. Use <kbd>H</kbd> for B natural and{' '}
-                  <kbd>B</kbd> for B♭. For other accidentals, type the sign first:{' '}
+                  <kbd>B</kbd> for B♭. You can also type full names like <kbd>cis</kbd>,{' '}
+                  <kbd>es</kbd> or <kbd>ges</kbd>. For other accidentals, type the sign first:{' '}
                   <kbd>#</kbd> or <kbd>s</kbd> <kbd>F</kbd> for F♯.
                 </>
               ) : (
@@ -499,7 +506,7 @@ export function ExerciseCard({
               className="chord-input"
               placeholder={
                 question.germanNoteNames
-                  ? 'Type chord name, e.g. Dm7 or H7'
+                  ? 'Type chord name, e.g. Dm7, H7 or Cism7'
                   : 'Type chord name, e.g. Dm7 or G7'
               }
               aria-label="Chord name"
@@ -526,9 +533,8 @@ export function ExerciseCard({
             {question.germanNoteNames ? (
               <>
                 Type the key name to answer: <kbd>H</kbd> for B natural and <kbd>B</kbd> for
-                B♭. Use <kbd>#</kbd> or <kbd>s</kbd> then <kbd>F</kbd> for F♯, and{' '}
-                <kbd>b</kbd> then <kbd>A</kbd> for A♭. For a key on B, press <kbd>b</kbd> and
-                wait, or press Enter.
+                B♭. You can also type full names like <kbd>fis</kbd>, <kbd>ges</kbd> or{' '}
+                <kbd>as</kbd>. For a key on B, press <kbd>b</kbd> and wait, or press Enter.
               </>
             ) : (
               <>
@@ -554,7 +560,7 @@ export function ExerciseCard({
             the chord name with its root, for example{' '}
             {question.germanNoteNames ? (
               <>
-                <kbd>Dm7</kbd>, <kbd>H7</kbd> or <kbd>B7</kbd>
+                <kbd>Dm7</kbd>, <kbd>H7</kbd>, <kbd>Cis7</kbd> or <kbd>B7</kbd>
               </>
             ) : (
               <>

@@ -3,6 +3,7 @@ import { ArrowRight, Check, HelpCircle, RotateCcw, X } from 'lucide-react';
 import type { GuitarVoicingQuestion } from '../music/exercises';
 import {
   GUITAR_COMPLEXITY_LABELS,
+  GUITAR_STYLES,
   chordToneSpellingMap,
   guitarNoteName,
   requiredToneLabels,
@@ -90,6 +91,11 @@ export function GuitarVoicingInput({
   }
 
   const required = requiredToneLabels(question.root, question.chord, german);
+  const styleDef = GUITAR_STYLES.find((item) => item.id === question.style) ?? GUITAR_STYLES[0];
+  const complexityLabel =
+    question.style === 'any'
+      ? GUITAR_COMPLEXITY_LABELS[question.complexity]
+      : styleDef.label;
 
   return (
     <div className="voicing-panel">
@@ -99,8 +105,7 @@ export function GuitarVoicingInput({
             <p className="eyebrow">Chord symbol</p>
             <div className="voicing-chord-symbol">{question.chordSymbol}</div>
             <p className="voicing-chord-name">
-              {question.chord.name} · {GUITAR_COMPLEXITY_LABELS[question.complexity]} · Standard
-              tuning
+              {question.chord.name} · {complexityLabel} · Standard tuning
             </p>
           </div>
           <button
@@ -119,6 +124,11 @@ export function GuitarVoicingInput({
           <div className="voicing-help" role="note">
             <h4>How we check your voicing</h4>
             <ul>
+              {question.style !== 'any' && (
+                <li>
+                  <strong>Required style: {styleDef.label}.</strong> {styleDef.rule}
+                </li>
+              )}
               <li>Use one note per string. Play at least three different chord tones.</li>
               <li>
                 Keep fretted notes within 4 frets: highest fret minus lowest fret is 3 or less.
@@ -135,8 +145,18 @@ export function GuitarVoicingInput({
                 names them.
               </li>
               <li>Do not double the 7th.</li>
-              <li>The lowest note should be the root or the 5th.</li>
+              <li>
+                {question.style === 'shell'
+                  ? 'Shell voicings put the root in the bass.'
+                  : question.style === 'any'
+                    ? 'Any chord tone can be the lowest note.'
+                    : 'The style pattern decides the order. Any chord-tone inversion is allowed.'}
+              </li>
               <li>Standard tuning E A D G B e, frets 0 to 12.</li>
+              <li>
+                See the Voicing guide in the sidebar for fretboard examples with marked chord
+                tones.
+              </li>
             </ul>
           </div>
         )}

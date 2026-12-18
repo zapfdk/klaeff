@@ -1,5 +1,5 @@
 import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS } from './exercises';
-import { GUITAR_COMPLEXITY_LABELS } from './guitar';
+import { GUITAR_COMPLEXITY_LABELS, GUITAR_STYLE_LABELS } from './guitar';
 import {
   ALL_KEYS,
   CLEF_IDS,
@@ -16,6 +16,7 @@ import {
   type ClefSetting,
   type Direction,
   type GuitarComplexity,
+  type GuitarStyle,
   type IntervalId,
   type KeyFlavor,
   type KeyMode,
@@ -45,6 +46,7 @@ export interface ModeOptions {
   chordSet?: ChordSet;
   chordPool?: ChordPool;
   guitarComplexity?: GuitarComplexity;
+  guitarStyle?: GuitarStyle;
   rhythmLevel?: RhythmLevel;
   rhythmBpm?: number;
   rhythmMeter?: RhythmMeter;
@@ -87,6 +89,7 @@ const VALID_NOTE_INPUTS: NoteInputMode[] = ['buttons', 'piano', 'fretboard', 'mi
 const VALID_CHORD_SETS: ChordSet[] = ['triads', 'mixed', 'sevenths'];
 const VALID_CHORD_POOLS: ChordPool[] = ['diatonic', 'both', 'non-diatonic'];
 const VALID_KEY_FLAVORS: KeyFlavor[] = ['major', 'minor', 'both'];
+const VALID_GUITAR_STYLES: GuitarStyle[] = ['any', 'shell', 'drop2', 'drop3', 'close', 'triad'];
 
 function optionsFromSettings(category: CategoryId, settings: Settings): ModeOptions {
   switch (category) {
@@ -120,7 +123,7 @@ function optionsFromSettings(category: CategoryId, settings: Settings): ModeOpti
         fixedKey: settings.fixedKey,
       };
     case 'guitar-voicings':
-      return { guitarComplexity: settings.guitarComplexity };
+      return { guitarComplexity: settings.guitarComplexity, guitarStyle: settings.guitarStyle };
     case 'rhythm':
       return {
         rhythmLevel: settings.rhythmLevel,
@@ -175,6 +178,9 @@ export function applyModeOptions(base: Settings, category: CategoryId, options: 
     options.guitarComplexity === 'extensions'
   ) {
     next.guitarComplexity = options.guitarComplexity;
+  }
+  if (options.guitarStyle && VALID_GUITAR_STYLES.includes(options.guitarStyle)) {
+    next.guitarStyle = options.guitarStyle;
   }
   if (options.rhythmLevel && RHYTHM_LEVELS.some((level) => level.id === options.rhythmLevel)) {
     next.rhythmLevel = options.rhythmLevel;
@@ -634,6 +640,9 @@ function sanitizeModeOptions(category: CategoryId, input: unknown): ModeOptions 
   ) {
     result.guitarComplexity = raw.guitarComplexity;
   }
+  if (typeof raw.guitarStyle === 'string' && VALID_GUITAR_STYLES.includes(raw.guitarStyle as GuitarStyle)) {
+    result.guitarStyle = raw.guitarStyle as GuitarStyle;
+  }
   if (
     typeof raw.rhythmLevel === 'number' &&
     RHYTHM_LEVELS.some((level) => level.id === raw.rhythmLevel)
@@ -691,8 +700,13 @@ export function modeOptionSummary(category: CategoryId, options: ModeOptions): s
         options.clef ?? 'treble'
       } clef · ${pool}`;
     }
-    case 'guitar-voicings':
-      return `${GUITAR_COMPLEXITY_LABELS[options.guitarComplexity ?? 'triads']} · standard tuning`;
+    case 'guitar-voicings': {
+      const styleLabel =
+        options.guitarStyle && options.guitarStyle !== 'any'
+          ? GUITAR_STYLE_LABELS[options.guitarStyle]
+          : GUITAR_COMPLEXITY_LABELS[options.guitarComplexity ?? 'triads'];
+      return `${styleLabel} · standard tuning`;
+    }
     case 'rhythm':
       return `Level ${options.rhythmLevel ?? 1} · ${options.rhythmBpm ?? 80} BPM`;
     default:
