@@ -38,7 +38,7 @@ export type CategoryId =
 export type GuitarComplexity = 'triads' | 'sevenths' | 'extensions';
 export type GuitarStyle = 'any' | 'shell' | 'drop2' | 'drop3' | 'close' | 'triad';
 export type RhythmMeasures = 1 | 2 | 4;
-export type RhythmLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type RhythmLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 // 'auto' uses the meters of the chosen level. A number fixes the time signature.
 export type RhythmMeter = 'auto' | 2 | 3 | 4;
 export type IntervalId =

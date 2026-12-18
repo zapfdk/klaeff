@@ -1718,6 +1718,19 @@ kbd {
   font-size: 12px;
 }
 
+.rhythm-reference-group + .rhythm-reference-group {
+  margin-top: 12px;
+}
+
+.rhythm-reference-group h4 {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .rhythm-reference-list {
   display: grid;
   gap: 8px;
@@ -1751,6 +1764,11 @@ kbd {
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.35;
+}
+
+.rhythm-pattern-caption strong {
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .rhythm-pattern-card:has(.rhythm-pattern-caption:not(:empty)) .rhythm-pattern-caption {

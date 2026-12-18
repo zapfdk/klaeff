@@ -24,6 +24,7 @@ import {
 import { detectPitch, frequencyToMidi } from '../src/music/pitch';
 import {
   NOTE_VALUES,
+  RHYTHM_GROOVES,
   RHYTHM_LEVELS,
   RHYTHM_PATTERNS,
   describeDetectedRhythm,
@@ -32,6 +33,7 @@ import {
   getAvailableRhythmPatterns,
   generateQuestionFocused,
   parseChordInput,
+  rhythmNameForBars,
   rhythmPatternName,
   rhythmStepsFromTokens,
   rhythmValueDef,
@@ -444,6 +446,53 @@ describe('rhythm', () => {
         }
       }
     }
+  });
+
+  it('includes named grooves and claves with valid bars', () => {
+    for (const groove of RHYTHM_GROOVES) {
+      expect(groove.bars.length).toBeGreaterThan(0);
+      for (const bar of groove.bars) {
+        const total = bar.reduce((sum, token) => sum + rhythmValueDef(token).beats, 0);
+        expect(total, `${groove.id}: ${bar.join(' ')}`).toBeCloseTo(groove.meter, 5);
+      }
+      expect(rhythmNameForBars(groove.bars, groove.meter)).toBe(groove.name);
+    }
+    expect(
+      rhythmNameForBars(
+        [
+          ['dotted-quarter', 'dotted-quarter', 'quarter'],
+          ['rest-quarter', 'quarter', 'quarter', 'rest-quarter'],
+        ],
+        4,
+      ),
+    ).toBe('Son clave 3-2');
+    expect(
+      rhythmNameForBars(
+        [
+          ['dotted-quarter', 'dotted-quarter', 'quarter'],
+          ['rest-quarter', 'quarter', 'quarter', 'rest-quarter'],
+          ['dotted-quarter', 'dotted-quarter', 'quarter'],
+          ['rest-quarter', 'quarter', 'quarter', 'rest-quarter'],
+        ],
+        4,
+      ),
+    ).toBe('Son clave 3-2');
+  });
+
+  it('generates named groove questions in Level 8', () => {
+    const names = new Set<string>();
+    for (let i = 0; i < 40; i += 1) {
+      const question = generateQuestion(
+        settings({ category: 'rhythm', rhythmLevel: 8, rhythmMeter: 4, rhythmMeasures: 2 }),
+        null,
+      ) as RhythmQuestion;
+      expect(question.grooveName).toBeTruthy();
+      expect(rhythmPatternName(question)).toBe(question.grooveName);
+      names.add(question.grooveName ?? '');
+      const total = question.steps.reduce((sum, step) => sum + step.beats, 0);
+      expect(total).toBeCloseTo(question.beatsPerBar * 2, 5);
+    }
+    expect(names.size).toBeGreaterThan(1);
   });
 
   it('includes triplets, rests and ties in new levels and with options', () => {

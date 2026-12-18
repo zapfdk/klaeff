@@ -74,7 +74,10 @@ export function buildRhythmNotation(steps: RhythmStep[]): RhythmNotation {
   steps.forEach((step, stepIndex) => {
     if (step.rest) return;
     const beamable =
-      step.valueId === 'eighth' || step.valueId === 'sixteenth' || Boolean(step.triplet);
+      step.valueId === 'eighth' ||
+      step.valueId === 'dotted-eighth' ||
+      step.valueId === 'sixteenth' ||
+      Boolean(step.triplet);
     if (!beamable) return;
     const beat = Math.floor(step.onset + 1e-6);
     const group = beatGroups.get(beat) ?? [];

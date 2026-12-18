@@ -2,21 +2,32 @@ import { useEffect, useRef, useState } from 'react';
 import { Renderer, Stave } from 'vexflow/bravura';
 import {
   getAvailableRhythmPatterns,
-  rhythmNameForPattern,
+  getRhythmGroovesForMeter,
+  normalizeRhythmTokens,
+  rhythmNameForBars,
   rhythmStepsFromTokens,
 } from '../music/exercises';
 import type { RhythmLevel } from '../music/theory';
 import { buildRhythmNotation, drawRhythmNotation } from './rhythmNotation';
 
-function patternCaption(valueIds: string[], beatsPerBar: number): string {
-  const name = rhythmNameForPattern(valueIds, beatsPerBar);
+function patternCaption(bars: string[][], beatsPerBar: number): string {
+  const name = rhythmNameForBars(bars, beatsPerBar);
   if (name) return name;
-  return rhythmStepsFromTokens(valueIds)
+  return bars
+    .flatMap((bar) => rhythmStepsFromTokens(bar))
     .map((step) => step.shortName)
     .join(', ');
 }
 
-function PatternStave({ valueIds, beatsPerBar }: { valueIds: string[]; beatsPerBar: number }) {
+function PatternStave({
+  bars,
+  beatsPerBar,
+  ariaLabel,
+}: {
+  bars: string[][];
+  beatsPerBar: number;
+  ariaLabel: string;
+}) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
 
@@ -44,23 +55,31 @@ function PatternStave({ valueIds, beatsPerBar }: { valueIds: string[]; beatsPerB
     host.style.height = '';
     const context = renderer.getContext();
 
-    const stave = new Stave(2, 18, width - 4);
-    stave.addClef('treble').addTimeSignature(`${beatsPerBar}/4`);
-    stave.setContext(context).draw();
-    drawRhythmNotation(
-      context,
-      stave,
-      buildRhythmNotation(rhythmStepsFromTokens(valueIds)),
-      beatsPerBar,
-    );
-  }, [valueIds, beatsPerBar, width]);
+    const totalWidth = width - 4;
+    const firstExtra = bars.length > 1 ? 26 : 0;
+    const baseWidth = (totalWidth - firstExtra) / bars.length;
+    let cursorX = 2;
+    bars.forEach((bar, index) => {
+      const barWidth = baseWidth + (index === 0 ? firstExtra : 0);
+      const stave = new Stave(cursorX, 18, barWidth);
+      if (index === 0) stave.addClef('treble').addTimeSignature(`${beatsPerBar}/4`);
+      stave.setContext(context).draw();
+      drawRhythmNotation(
+        context,
+        stave,
+        buildRhythmNotation(rhythmStepsFromTokens(bar)),
+        beatsPerBar,
+      );
+      cursorX += barWidth;
+    });
+  }, [bars, beatsPerBar, width]);
 
   return (
     <div
       ref={hostRef}
       className="rhythm-pattern-staff"
       role="img"
-      aria-label={`Rhythm: ${patternCaption(valueIds, beatsPerBar)}`}
+      aria-label={ariaLabel}
     />
   );
 }
@@ -82,7 +101,19 @@ export function RhythmReference({
   rests = false,
   ties = false,
 }: RhythmReferenceProps) {
-  const patterns = getAvailableRhythmPatterns(level, beatsPerBar, { triplets, rests, ties });
+  const grooves = getRhythmGroovesForMeter(beatsPerBar).map((groove) => ({
+    ...groove,
+    bars: groove.bars.map((bar) => normalizeRhythmTokens(bar, beatsPerBar)),
+  }));
+  const patterns = getAvailableRhythmPatterns(level, beatsPerBar, { triplets, rests, ties }).map(
+    (pattern) => normalizeRhythmTokens(pattern, beatsPerBar),
+  );
+  const grooveSignatures = new Set(
+    grooves.filter((groove) => groove.bars.length === 1).map((groove) => groove.bars[0].join(' ')),
+  );
+  const levelPatterns =
+    level === 8 ? [] : patterns.filter((pattern) => !grooveSignatures.has(pattern.join(' ')));
+  const hasAny = grooves.length > 0 || levelPatterns.length > 0;
 
   return (
     <section className="rhythm-reference" id={id} aria-label="Common rhythms">
@@ -92,17 +123,49 @@ export function RhythmReference({
           Level {level} · {beatsPerBar}/4 time
         </span>
       </div>
-      {patterns.length === 0 ? (
+      {!hasAny ? (
         <p className="rhythm-reference-empty">No common rhythms for this level and time signature.</p>
       ) : (
-        <div className="rhythm-reference-list">
-          {patterns.map((pattern) => (
-            <div className="rhythm-pattern-card" key={pattern.join('-')}>
-              <PatternStave valueIds={pattern} beatsPerBar={beatsPerBar} />
-              <p className="rhythm-pattern-caption">{patternCaption(pattern, beatsPerBar)}</p>
+        <>
+          {grooves.length > 0 && (
+            <div className="rhythm-reference-group">
+              <h4>Named grooves</h4>
+              <div className="rhythm-reference-list">
+                {grooves.map((groove) => (
+                  <div className="rhythm-pattern-card" key={groove.id}>
+                    <PatternStave
+                      bars={groove.bars}
+                      beatsPerBar={beatsPerBar}
+                      ariaLabel={`${groove.name}: ${groove.description}`}
+                    />
+                    <p className="rhythm-pattern-caption">
+                      <strong>{groove.name}</strong> · {groove.description}
+                    </p>
+                  </div>
+                ))}
+              </div>
             </div>
-          ))}
-        </div>
+          )}
+          {levelPatterns.length > 0 && (
+            <div className="rhythm-reference-group">
+              <h4>Level {level} patterns</h4>
+              <div className="rhythm-reference-list">
+                {levelPatterns.map((pattern) => (
+                  <div className="rhythm-pattern-card" key={pattern.join('-')}>
+                    <PatternStave
+                      bars={[pattern]}
+                      beatsPerBar={beatsPerBar}
+                      ariaLabel={`Rhythm: ${patternCaption([pattern], beatsPerBar)}`}
+                    />
+                    <p className="rhythm-pattern-caption">
+                      {patternCaption([pattern], beatsPerBar)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
       )}
     </section>
   );
