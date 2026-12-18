@@ -3,6 +3,7 @@ import {
   ChevronRight,
   Download,
   Flame,
+  Menu,
   Pause,
   Play,
   RotateCcw,
@@ -403,6 +404,7 @@ export default function App() {
   const [voicingFeedback, setVoicingFeedback] = useState<string[] | null>(null);
   const [refocusChordInput, setRefocusChordInput] = useState(false);
   const [view, setView] = useState<'practice' | 'schedule' | 'settings'>('practice');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [schedule, setSchedule] = useState<TrainingSchedule>(() => loadSchedule());
   const [session, setSession] = useState<ActiveSession | null>(null);
   const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
@@ -575,6 +577,21 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(null), 2800);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // Close the mobile menu on Escape and keep the page behind it from scrolling.
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileMenuOpen(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     if (!poolNotice) return;
@@ -766,6 +783,7 @@ export default function App() {
   }
 
   function handleCategoryChange(category: CategoryId) {
+    setMobileMenuOpen(false);
     if (session && !session.finished) {
       showToast('End the session before switching modes.');
       return;
@@ -783,6 +801,7 @@ export default function App() {
   }
 
   function handleScheduleClick() {
+    setMobileMenuOpen(false);
     if (session && !session.finished) {
       showToast('End the session before opening the schedule.');
       return;
@@ -792,6 +811,7 @@ export default function App() {
   }
 
   function handleSettingsClick() {
+    setMobileMenuOpen(false);
     if (session && !session.finished) {
       showToast('End the session before opening global settings.');
       return;
@@ -1595,6 +1615,82 @@ export default function App() {
         )
       : 0;
 
+  function renderTopbarControls() {
+    return (
+      <div className="topbar-right">
+        <div className="stats" aria-label={`Progress for ${meta.label}`}>
+          <div className="stat">
+            <Target size={15} aria-hidden="true" />
+            <div>
+              <span className="stat-label">Accuracy</span>
+              <span className="stat-value">{accuracy === null ? '—' : `${accuracy}%`}</span>
+            </div>
+          </div>
+          <div className="stat">
+            <Flame size={15} aria-hidden="true" />
+            <div>
+              <span className="stat-label">Streak</span>
+              <span className="stat-value">{stats.streak}</span>
+            </div>
+          </div>
+          <div className="stat">
+            <Trophy size={15} aria-hidden="true" />
+            <div>
+              <span className="stat-label">Best</span>
+              <span className="stat-value">{bestStreak}</span>
+            </div>
+          </div>
+        </div>
+
+        {installPrompt && (
+          <button
+            type="button"
+            className="icon-button"
+            onClick={handleInstall}
+            aria-label="Install app"
+            title="Install app"
+          >
+            <Download size={18} aria-hidden="true" />
+          </button>
+        )}
+        <label className="volume-control" title={`Volume ${Math.round(volume * 100)}%`}>
+          <span className="sr-only">Volume</span>
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.05"
+            value={volume}
+            onChange={(event) => handleVolumeChange(Number(event.target.value))}
+            aria-label="Volume"
+          />
+        </label>
+        <button
+          type="button"
+          className="icon-button"
+          onClick={handleSoundToggle}
+          aria-label={soundOn ? 'Turn sound off' : 'Turn sound on'}
+          aria-pressed={soundOn}
+          title={soundOn ? 'Sound on' : 'Sound off'}
+        >
+          {soundOn ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          onClick={handleResetStats}
+          aria-label={`Reset progress for ${meta.label}`}
+          title={`Reset progress for ${meta.label}`}
+        >
+          <RotateCcw size={17} aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
+
+  const currentViewLabel =
+    view === 'schedule' ? 'Schedule' : view === 'settings' ? 'Global settings' : meta.label;
+
   return (
     <div className="app-shell">
       <Sidebar
@@ -1607,6 +1703,40 @@ export default function App() {
       />
 
       <div className="main">
+        <header className="mobile-header">
+          <div className="brand">
+            <div className="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 36 36" role="presentation">
+                <rect width="36" height="36" rx="11" fill="#E76F51" />
+                <path
+                  d="M14 24V10l13-3v14"
+                  fill="none"
+                  stroke="#1B2A24"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <ellipse cx="11" cy="25" rx="4.2" ry="3.1" fill="#1B2A24" transform="rotate(-18 11 25)" />
+                <ellipse cx="24" cy="22" rx="4.2" ry="3.1" fill="#1B2A24" transform="rotate(-18 24 22)" />
+              </svg>
+            </div>
+            <div>
+              <div className="brand-name">Klæff</div>
+              <div className="mobile-header-current">{currentViewLabel}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="mobile-menu-button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-menu"
+          >
+            <Menu size={22} aria-hidden="true" />
+          </button>
+        </header>
+
         <header className="topbar">
           <div className="topbar-left">
             <span className="topbar-kicker">Sight reading</span>
@@ -1616,75 +1746,36 @@ export default function App() {
             </span>
           </div>
 
-          <div className="topbar-right">
-            <div className="stats" aria-label={`Progress for ${meta.label}`}>
-              <div className="stat">
-                <Target size={15} aria-hidden="true" />
-                <div>
-                  <span className="stat-label">Accuracy</span>
-                  <span className="stat-value">{accuracy === null ? '—' : `${accuracy}%`}</span>
-                </div>
-              </div>
-              <div className="stat">
-                <Flame size={15} aria-hidden="true" />
-                <div>
-                  <span className="stat-label">Streak</span>
-                  <span className="stat-value">{stats.streak}</span>
-                </div>
-              </div>
-              <div className="stat">
-                <Trophy size={15} aria-hidden="true" />
-                <div>
-                  <span className="stat-label">Best</span>
-                  <span className="stat-value">{bestStreak}</span>
-                </div>
-              </div>
-            </div>
-
-            {installPrompt && (
-              <button
-                type="button"
-                className="icon-button"
-                onClick={handleInstall}
-                aria-label="Install app"
-                title="Install app"
-              >
-                <Download size={18} aria-hidden="true" />
-              </button>
-            )}
-            <label className="volume-control" title={`Volume ${Math.round(volume * 100)}%`}>
-              <span className="sr-only">Volume</span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={volume}
-                onChange={(event) => handleVolumeChange(Number(event.target.value))}
-                aria-label="Volume"
-              />
-            </label>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={handleSoundToggle}
-              aria-label={soundOn ? 'Turn sound off' : 'Turn sound on'}
-              aria-pressed={soundOn}
-              title={soundOn ? 'Sound on' : 'Sound off'}
-            >
-              {soundOn ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={handleResetStats}
-              aria-label={`Reset progress for ${meta.label}`}
-              title={`Reset progress for ${meta.label}`}
-            >
-              <RotateCcw size={17} aria-hidden="true" />
-            </button>
-          </div>
+          {renderTopbarControls()}
         </header>
+
+        {mobileMenuOpen && (
+          <div
+            className="mobile-drawer"
+            id="mobile-menu"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu"
+          >
+            <button
+              type="button"
+              className="mobile-drawer-backdrop"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close menu"
+            />
+            <Sidebar
+              activeCategory={settings.category}
+              scheduleActive={view === 'schedule'}
+              settingsActive={view === 'settings'}
+              onCategoryChange={handleCategoryChange}
+              onScheduleClick={handleScheduleClick}
+              onSettingsClick={handleSettingsClick}
+              onClose={() => setMobileMenuOpen(false)}
+            >
+              <div className="mobile-menu-controls">{renderTopbarControls()}</div>
+            </Sidebar>
+          </div>
+        )}
 
         <main className="content">
           {view === 'settings' ? (

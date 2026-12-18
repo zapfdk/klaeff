@@ -306,6 +306,29 @@ select:focus-visible {
   gap: 8px;
 }
 
+.mobile-header,
+.mobile-drawer {
+  display: none;
+}
+
+.sidebar-close {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-left: auto;
+  color: #cbd5ce;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.sidebar-close:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
 .stats {
   display: flex;
   align-items: stretch;
@@ -2427,107 +2450,181 @@ kbd {
 }
 
 @media (max-width: 640px) {
-  /* Compact header: one row for brand and categories, one row for stats. */
-  .sidebar {
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-  }
-
-  .brand {
-    gap: 6px;
-  }
-
-  .brand-mark {
-    width: 24px;
-    height: 24px;
-  }
-
-  .brand-name {
-    font-size: 17px;
-  }
-
-  .nav {
-    flex: 1;
-    gap: 3px;
-    padding-right: 16px;
-    padding-bottom: 0;
-  }
-
-  .nav-item {
-    padding: 5px 8px;
-    gap: 5px;
-    font-size: 11.5px;
-  }
-
-  .nav-item svg {
-    width: 14px;
-    height: 14px;
-  }
-
+  /* Mobile header: brand and a hamburger button. The rest of the top bar lives in the drawer. */
+  .sidebar,
   .topbar {
-    flex-wrap: nowrap;
-    gap: 6px;
-    padding: 6px 10px;
-  }
-
-  .topbar-left {
     display: none;
   }
 
-  .topbar-right {
-    flex: 1;
+  .mobile-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
     justify-content: space-between;
-    gap: 6px;
-    width: auto;
+    gap: 10px;
+    padding: 8px 12px;
+    background: rgba(242, 238, 229, 0.9);
+    border-bottom: 1px solid rgba(27, 42, 36, 0.08);
+    backdrop-filter: blur(14px);
   }
 
-  .stats {
-    flex: 1;
-    justify-content: space-between;
-    padding: 3px 4px;
+  .mobile-header .brand {
+    gap: 8px;
+    padding: 0;
+  }
+
+  .mobile-header .brand-mark {
+    width: 28px;
+    height: 28px;
+  }
+
+  .mobile-header .brand-name {
+    font-size: 20px;
+  }
+
+  .mobile-header-current {
+    margin-top: 1px;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .mobile-menu-button {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--line);
     border-radius: 12px;
+    cursor: pointer;
   }
 
-  .stat {
+  .mobile-drawer {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .mobile-drawer-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 25, 20, 0.5);
+    border: 0;
+  }
+
+  .mobile-drawer .sidebar {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 22px;
+    width: min(320px, 86vw);
+    height: 100%;
+    padding: 22px 18px;
+    overflow-y: auto;
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.22);
+  }
+
+  .mobile-drawer .brand {
+    gap: 12px;
+    padding: 0 4px;
+  }
+
+  .mobile-drawer .brand-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  .mobile-drawer .brand-name {
+    font-size: 25px;
+  }
+
+  .mobile-drawer .brand-sub {
+    display: block;
+  }
+
+  .mobile-drawer .nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    width: 100%;
+    padding: 0;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .mobile-drawer .nav-label {
+    display: block;
+  }
+
+  .mobile-drawer .nav-item {
+    width: 100%;
+    padding: 11px 12px;
+    gap: 12px;
+    font-size: 14px;
+    white-space: normal;
+  }
+
+  .mobile-drawer .nav-item svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .mobile-drawer .nav-item.is-active::before {
+    display: block;
+  }
+
+  .mobile-drawer .sidebar-spacer,
+  .mobile-drawer .tip-card,
+  .mobile-drawer .sidebar-credit {
+    display: none;
+  }
+
+  .mobile-menu-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .mobile-menu-controls .topbar-right {
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .mobile-menu-controls .stats {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    padding: 5px 6px;
+  }
+
+  .mobile-menu-controls .stat {
     flex: 1;
-    gap: 5px;
     justify-content: center;
-    padding: 2px 4px;
   }
 
-  .stat svg {
-    width: 13px;
-    height: 13px;
+  .mobile-menu-controls .volume-control {
+    flex: 1;
+    height: 38px;
+    padding: 0 6px;
   }
 
-  .stat-label {
-    font-size: 8px;
-  }
-
-  .stat-value {
-    font-size: 12.5px;
-  }
-
-  .icon-button {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
-  }
-
-  .icon-button svg {
-    width: 15px;
-    height: 15px;
-  }
-
-  .volume-control {
-    height: 30px;
-    padding: 0 3px;
-  }
-
-  .volume-control input[type='range'] {
-    width: 44px;
+  .mobile-menu-controls .volume-control input[type='range'] {
+    flex: 1;
+    width: auto;
+    min-width: 0;
   }
 
   .content {

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   AudioLines,
   CalendarClock,
@@ -8,6 +9,7 @@ import {
   Lightbulb,
   SlidersHorizontal,
   Timer,
+  X,
   type LucideIcon,
 } from 'lucide-react';
 import { CATEGORIES, categoryInfo } from '../music/exercises';
@@ -20,6 +22,8 @@ interface SidebarProps {
   onCategoryChange: (category: CategoryId) => void;
   onScheduleClick: () => void;
   onSettingsClick: () => void;
+  onClose?: () => void;
+  children?: ReactNode;
 }
 
 const CATEGORY_ICONS: Record<CategoryId, LucideIcon> = {
@@ -38,6 +42,8 @@ export function Sidebar({
   onCategoryChange,
   onScheduleClick,
   onSettingsClick,
+  onClose,
+  children,
 }: SidebarProps) {
   const tip = categoryInfo(activeCategory).tip;
 
@@ -63,6 +69,16 @@ export function Sidebar({
           <div className="brand-name">Klæff</div>
           <div className="brand-sub">Sight reading studio</div>
         </div>
+        {onClose && (
+          <button
+            type="button"
+            className="sidebar-close"
+            onClick={onClose}
+            aria-label="Close menu"
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       <nav className="nav" aria-label="Training categories">
@@ -106,6 +122,8 @@ export function Sidebar({
           <span>Global settings</span>
         </button>
       </nav>
+
+      {children}
 
       <div className="sidebar-spacer" />
 
