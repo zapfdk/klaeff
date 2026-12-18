@@ -391,9 +391,10 @@ export const RHYTHM_MEASURES: { id: RhythmMeasures; label: string }[] = [
 ];
 
 // How far a tap may fall from the written onset and still count as in time.
-export const RHYTHM_TOLERANCE_BEATS = 0.2;
+// Tapping on a phone has some natural delay, so the window is generous.
+export const RHYTHM_TOLERANCE_BEATS = 0.35;
 // The swung off-beat eighth needs a tighter window, or a straight tap would pass.
-export const RHYTHM_SWING_TOLERANCE_BEATS = 0.12;
+export const RHYTHM_SWING_TOLERANCE_BEATS = 0.15;
 
 export type ChordQuality =
   | 'major'
@@ -2265,18 +2266,6 @@ export function evaluateRhythm(
     const tolerance = isSwungOffbeat ? RHYTHM_SWING_TOLERANCE_BEATS : RHYTHM_TOLERANCE_BEATS;
     return Math.abs(sorted[index] - onset) <= tolerance;
   });
-}
-
-// Turn the tap times into beat positions, starting from beat 1.
-export function describeTappedOnsets(tapsInBeats: number[]): string {
-  if (tapsInBeats.length === 0) return 'no taps';
-  const positions = [...tapsInBeats]
-    .sort((a, b) => a - b)
-    .map((tap) => {
-      const position = 1 + Math.max(0, Math.round(tap * 100) / 100);
-      return position.toFixed(2).replace(/\.?0+$/, '');
-    });
-  return `taps at ${positions.join(', ')}`;
 }
 
 function generateKeySignatureQuestion(

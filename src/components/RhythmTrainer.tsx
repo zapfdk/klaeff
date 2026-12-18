@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Play, RotateCcw, Square } from 'lucide-react';
 import { playQuestion, startRhythmSession, type RhythmSession } from '../music/audio';
 import {
-  describeTappedOnsets,
   evaluateRhythm,
   rhythmTiming,
   type RhythmQuestion,
@@ -16,7 +15,7 @@ interface RhythmTrainerProps {
   clickWhileTapping: boolean;
   swing: boolean;
   soundOn: boolean;
-  onResult: (correct: boolean, detected: string) => void;
+  onResult: (correct: boolean) => void;
   onRetry: () => void;
 }
 
@@ -130,9 +129,8 @@ export function RhythmTrainer({
     setMeasureIndex(0);
     changePhase('done');
     const correct = evaluateRhythm(question, tapsRef.current, swing);
-    const detected = describeTappedOnsets(tapsRef.current);
     setResult(correct);
-    onResult(correct, detected);
+    onResult(correct);
   }
 
   // Try the same rhythm again after a wrong result.
@@ -295,7 +293,16 @@ export function RhythmTrainer({
         type="button"
         className="tap-pad"
         disabled={phase !== 'recording'}
-        onClick={tap}
+        onPointerDown={(event) => {
+          if (event.pointerType === 'mouse' && event.button !== 0) return;
+          event.preventDefault();
+          tap();
+        }}
+        onClick={(event) => {
+          // Keyboard activation (Enter) has no pointer event. Mouse and touch
+          // taps are recorded on pointerdown so the touch delay does not count.
+          if (event.detail === 0 || typeof window.PointerEvent === 'undefined') tap();
+        }}
         onKeyDown={(event) => {
           if (event.code === 'Space' || event.key === ' ') {
             if (event.repeat) return;

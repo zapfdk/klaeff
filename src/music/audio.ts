@@ -47,6 +47,7 @@ function configureAudioSession(): void {
 }
 const pianoBuffers = new Map<number, AudioBuffer>();
 let pianoLoad: Promise<void> | null = null;
+let pianoReady = false;
 
 function getAudioContext(): AudioContext {
   configureAudioSession();
@@ -100,13 +101,29 @@ function loadPiano(context: AudioContext): Promise<void> {
     )
       .then(() => {
         if (pianoBuffers.size === 0) throw new Error('Piano samples are not available.');
+        pianoReady = true;
       })
       .catch((error: unknown) => {
+        pianoReady = false;
         pianoLoad = null;
         throw error;
       });
   }
   return pianoLoad;
+}
+
+// Play a silent sample inside the user gesture. Some mobile browsers, especially
+// iOS home screen apps, only unlock sound after an audio source starts.
+function unlockAudio(context: AudioContext): void {
+  try {
+    const buffer = context.createBuffer(1, 1, 22050);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(context.destination);
+    source.start(0);
+  } catch {
+    // The silent unlock is optional.
+  }
 }
 
 // Start loading the piano in the background after the first user action.
@@ -115,6 +132,7 @@ export function preloadPiano(): void {
     configureAudioSession();
     const context = getAudioContext();
     if (context.state !== 'running') void context.resume().catch(() => {});
+    unlockAudio(context);
     void loadPiano(context).catch(() => {
       // The synth fallback takes over if the samples cannot load.
     });
@@ -351,33 +369,34 @@ export function playQuestion(
   try {
     configureAudioSession();
     context = getAudioContext();
+    unlockAudio(context);
   } catch {
     return;
   }
 
   const play = () => {
     if (context.state !== 'running') void context.resume().catch(() => {});
-    void loadPiano(context)
-      .then(() => {
-        if (context.state !== 'running') void context.resume().catch(() => {});
-        try {
-          scheduleQuestion(
-            context,
-            playPianoNote,
-            question,
-            mode,
-            bpm,
-            context.currentTime + 0.05,
-            swing,
-            countIn,
-          );
-        } catch {
-          playQuestionWithFallback(context, question, mode, bpm, swing, countIn);
-        }
-      })
-      .catch(() => {
-        playQuestionWithFallback(context, question, mode, bpm, swing, countIn);
-      });
+    if (pianoReady) {
+      try {
+        scheduleQuestion(
+          context,
+          playPianoNote,
+          question,
+          mode,
+          bpm,
+          context.currentTime + 0.05,
+          swing,
+          countIn,
+        );
+        return;
+      } catch {
+        // Fall through to the synth if a piano sample cannot play.
+      }
+    }
+    // Play right away with the synth if the piano is still loading. This keeps
+    // sound working on a first tap, especially in an installed PWA.
+    playQuestionWithFallback(context, question, mode, bpm, swing, countIn);
+    if (!pianoReady) void loadPiano(context).catch(() => {});
   };
 
   if (context.state === 'running') {
@@ -413,28 +432,67 @@ export function startRhythmSession(options: RhythmSessionOptions): RhythmSession
   const leadMs = 60;
   const timers: number[] = [];
   const oscillators: OscillatorNode[] = [];
+  let stopped = false;
+
+  const scheduleTimers = (latencySec: number) => {
+    if (stopped) return;
+    const offsetMs = leadMs + latencySec * 1000;
+    timers.push(
+      window.setTimeout(() => {
+        if (!stopped) onRecordingStart();
+      }, offsetMs + countInBeats * beatMs),
+    );
+    timers.push(
+      window.setTimeout(() => {
+        if (!stopped) onFinished();
+      }, offsetMs + (countInBeats + playBeats) * beatMs),
+    );
+  };
+
+  const scheduleAudio = (context: AudioContext) => {
+    if (stopped) return;
+    let latencySec = 0;
+    try {
+      const base = context.currentTime + leadMs / 1000;
+      const clickBeats = clickDuringPlay ? countInBeats + playBeats : countInBeats;
+      for (let beat = 0; beat < clickBeats; beat += 1) {
+        const accent = beat === 0 || (clickDuringPlay && beat === countInBeats);
+        oscillators.push(scheduleMetronomeClick(context, base + beat * beatSec, accent));
+      }
+      // The tap window should start when the first beat is heard, not when it
+      // is scheduled. Include the audio output delay on phones.
+      latencySec = Math.min(
+        0.25,
+        Math.max(0, (context.outputLatency || 0) + (context.baseLatency || 0)),
+      );
+    } catch {
+      // Silent fallback: the trainer still counts and accepts taps.
+    }
+    scheduleTimers(latencySec);
+  };
 
   try {
     configureAudioSession();
     const context = getAudioContext();
-    if (context.state !== 'running') {
-      void context.resume().catch(() => {});
-    }
-    const base = context.currentTime + leadMs / 1000;
-    const clickBeats = clickDuringPlay ? countInBeats + playBeats : countInBeats;
-    for (let beat = 0; beat < clickBeats; beat += 1) {
-      const accent = beat === 0 || (clickDuringPlay && beat === countInBeats);
-      oscillators.push(scheduleMetronomeClick(context, base + beat * beatSec, accent));
+    unlockAudio(context);
+    if (context.state === 'running') {
+      scheduleAudio(context);
+    } else {
+      // Resume inside the user gesture, then schedule the clicks and the tap
+      // window together so they stay aligned.
+      context
+        .resume()
+        .then(() => scheduleAudio(context))
+        .catch(() => scheduleTimers(0));
     }
   } catch {
     // Silent fallback: the trainer still counts and accepts taps.
+    scheduleTimers(0);
   }
-
-  timers.push(window.setTimeout(onRecordingStart, leadMs + countInBeats * beatMs));
-  timers.push(window.setTimeout(onFinished, leadMs + (countInBeats + playBeats) * beatMs));
 
   return {
     stop() {
+      stopped = true;
       timers.forEach((timer) => window.clearTimeout(timer));
       oscillators.forEach((oscillator) => {
         try {

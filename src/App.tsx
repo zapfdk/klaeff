@@ -772,12 +772,12 @@ export default function App() {
     setStatus(correct ? 'correct' : 'wrong');
   }
 
-  function handleRhythmResult(correct: boolean, detected: string) {
+  function handleRhythmResult(correct: boolean) {
     if (answerLock.current || status !== 'idle') return;
     answerLock.current = true;
     setLastResult({
       correct,
-      chosen: correct ? 'Your taps' : detected,
+      chosen: 'Your taps',
       answer: rhythmAnswerLabel(question),
     });
     recordResult(correct, question.correctId);

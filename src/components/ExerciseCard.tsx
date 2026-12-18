@@ -68,7 +68,7 @@ interface ExerciseCardProps {
   rhythmRests: boolean;
   rhythmTies: boolean;
   onAnswer: (choiceId: string) => void;
-  onRhythmResult: (correct: boolean, detected: string) => void;
+  onRhythmResult: (correct: boolean) => void;
   onRhythmRetry: () => void;
   onNext: () => void;
   onSkip: () => void;

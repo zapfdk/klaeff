@@ -27,7 +27,6 @@ import {
   RHYTHM_GROOVES,
   RHYTHM_LEVELS,
   RHYTHM_PATTERNS,
-  describeTappedOnsets,
   evaluateRhythm,
   generateQuestion,
   getAvailableRhythmPatterns,
@@ -555,6 +554,9 @@ describe('rhythm', () => {
     expect(timing.map((item) => item.beats)).toEqual([1, 1, 1]);
     expect(evaluateRhythm(question, [0, 2, 3], false)).toBe(true);
     expect(evaluateRhythm(question, [0, 1, 2, 3], false)).toBe(false);
+    // A small early or late tap still passes; a half-beat error does not.
+    expect(evaluateRhythm(question, [0.3, 2.3, 2.7], false)).toBe(true);
+    expect(evaluateRhythm(question, [0, 2, 3.4], false)).toBe(false);
 
     const tripletQuestion = {
       ...question,
@@ -662,7 +664,7 @@ describe('rhythm', () => {
         const taps = rhythmTiming(question, false).map((timing) => timing.onset);
         expect(evaluateRhythm(question, taps, false)).toBe(true);
         expect(evaluateRhythm(question, taps.slice(1), false)).toBe(false);
-        const late = taps.map((tap, index) => (index === 0 ? tap + 0.5 : tap));
+        const late = taps.map((tap) => tap + 0.5);
         expect(evaluateRhythm(question, late, false)).toBe(false);
       }
     }
@@ -702,12 +704,6 @@ describe('rhythm', () => {
     expect(evaluateRhythm(question, [0, 0.5, 1], true)).toBe(false);
   });
 
-  it('describes the tapped onsets as beat positions', () => {
-    expect(describeTappedOnsets([0, 1, 2])).toBe('taps at 1, 2, 3');
-    expect(describeTappedOnsets([0, 0.5, 1.5])).toBe('taps at 1, 1.5, 2.5');
-    expect(describeTappedOnsets([1 / 3, 0])).toBe('taps at 1, 1.33');
-    expect(describeTappedOnsets([])).toBe('no taps');
-  });
 
   it('names common rhythm patterns', () => {
     const makeQuestion = (valueIds: string[], beatsPerBar = 4, measures: 1 | 2 | 4 = 1) => {
