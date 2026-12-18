@@ -327,7 +327,7 @@ function playQuestionWithFallback(
 }
 
 export function playQuestion(question: Question, mode: PlayMode, bpm = 80, swing = false): void {
-  if (question.category === 'key-signatures') return;
+  if (question.category === 'key-signatures' || question.category === 'guitar-voicings') return;
 
   let context: AudioContext;
   try {

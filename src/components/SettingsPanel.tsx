@@ -17,12 +17,17 @@ import {
   MIN_INTERVALS,
   PRESETS,
   PRESET_LABELS,
+  displayKeyName,
+  displayKeySignature,
   getPresetFor,
   keysForFlavor,
   normalizeIntervals,
+  type ChordPool,
   type ChordSet,
+  type ChordSymbolStyle,
   type ClefSetting,
   type Direction,
+  type GuitarComplexity,
   type IntervalId,
   type IntervalPresetId,
   type KeyFlavor,
@@ -32,6 +37,8 @@ import {
   type Settings,
 } from '../music/theory';
 import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS } from '../music/exercises';
+import { GUITAR_COMPLEXITIES } from '../music/guitar';
+import { CHORD_SYMBOL_SETTING_ROWS } from '../music/chordSymbols';
 
 interface SettingsPanelProps {
   settings: Settings;
@@ -47,6 +54,10 @@ interface SettingsPanelProps {
   onToggleInterval: (id: IntervalId) => void;
   onDirectionChange: (direction: Direction) => void;
   onChordSetChange: (chordSet: ChordSet) => void;
+  onChordPoolChange: (pool: ChordPool) => void;
+  onChordSymbolStyleChange: (style: ChordSymbolStyle) => void;
+  onGermanNoteNamesChange: (value: boolean) => void;
+  onGuitarComplexityChange: (complexity: GuitarComplexity) => void;
   onMaxLedgerLinesChange: (lines: number) => void;
   onNoteAccidentalsChange: (value: boolean) => void;
   onAutoPlayChange: (value: boolean) => void;
@@ -80,6 +91,20 @@ const CHORD_SET_OPTIONS: { id: ChordSet; label: string }[] = [
   { id: 'sevenths', label: '7ths' },
 ];
 
+const CHORD_POOL_OPTIONS: { id: ChordPool; label: string; description: string }[] = [
+  { id: 'diatonic', label: 'Diatonic', description: 'Chords use only notes from the chosen key.' },
+  {
+    id: 'both',
+    label: 'Both',
+    description: 'Diatonic and non-diatonic chords take turns.',
+  },
+  {
+    id: 'non-diatonic',
+    label: 'Non-diatonic',
+    description: 'Every chord uses at least one note outside the key, shown with its accidental.',
+  },
+];
+
 export function SettingsPanel({
   settings,
   poolNotice,
@@ -94,6 +119,10 @@ export function SettingsPanel({
   onToggleInterval,
   onDirectionChange,
   onChordSetChange,
+  onChordPoolChange,
+  onChordSymbolStyleChange,
+  onGermanNoteNamesChange,
+  onGuitarComplexityChange,
   onMaxLedgerLinesChange,
   onNoteAccidentalsChange,
   onAutoPlayChange,
@@ -116,7 +145,7 @@ export function SettingsPanel({
         : 'Major keys';
   const usesKeyAndClef =
     category === 'intervals' || category === 'note-reading' || category === 'chords';
-  const usesAudio = category !== 'key-signatures';
+  const usesAudio = category !== 'key-signatures' && category !== 'guitar-voicings';
   const rhythmLevel =
     RHYTHM_LEVELS.find((level) => level.id === settings.rhythmLevel) ?? RHYTHM_LEVELS[0];
   const tempo = RHYTHM_TEMPOS.find((item) => item.bpm === settings.rhythmBpm) ?? RHYTHM_TEMPOS[1];
@@ -344,13 +373,15 @@ export function SettingsPanel({
                 >
                   {keyOptions.map((key) => (
                     <option key={key.id} value={key.id}>
-                      {key.name}
+                      {displayKeyName(key.name, settings.germanNoteNames)}
                     </option>
                   ))}
                 </select>
                 <ChevronDown size={16} aria-hidden="true" />
               </div>
-              <p className="setting-help">{currentKey.signature}</p>
+              <p className="setting-help">
+                {displayKeySignature(currentKey, settings.germanNoteNames)}
+              </p>
             </>
           ) : (
             <div className="random-key-note">
@@ -535,6 +566,69 @@ export function SettingsPanel({
                 ? 'Four-note chords: dominant 7th, major 7th, minor 7th, half-diminished 7th and diminished 7th.'
                 : 'Triads and seventh chords take turns. Seventh chords add a fourth note.'}
           </p>
+
+          <div className="setting-label-row rhythm-option-row">
+            <span className="setting-label">Chord pool</span>
+            <span>
+              {settings.chordPool === 'non-diatonic'
+                ? 'Non-diatonic only'
+                : settings.chordPool === 'both'
+                  ? 'Diatonic and non-diatonic'
+                  : 'Diatonic only'}
+            </span>
+          </div>
+
+          <div className="segmented three" role="group" aria-label="Chord pool">
+            {CHORD_POOL_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={settings.chordPool === option.id ? 'is-active' : ''}
+                onClick={() => onChordPoolChange(option.id)}
+                aria-pressed={settings.chordPool === option.id}
+                title={option.description}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="setting-help">
+            {CHORD_POOL_OPTIONS.find((option) => option.id === settings.chordPool)?.description ??
+              ''}
+          </p>
+        </section>
+      )}
+
+      {category === 'guitar-voicings' && (
+        <section className="setting-group">
+          <div className="setting-label-row">
+            <span className="setting-label">Chord complexity</span>
+            <span>
+              {GUITAR_COMPLEXITIES.find((item) => item.id === settings.guitarComplexity)?.label ??
+                'Triads'}
+            </span>
+          </div>
+
+          <div className="segmented three" role="group" aria-label="Chord complexity">
+            {GUITAR_COMPLEXITIES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={settings.guitarComplexity === item.id ? 'is-active' : ''}
+                onClick={() => onGuitarComplexityChange(item.id)}
+                aria-pressed={settings.guitarComplexity === item.id}
+                title={item.description}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="setting-help">
+            {GUITAR_COMPLEXITIES.find((item) => item.id === settings.guitarComplexity)
+              ?.description ?? ''}
+          </p>
         </section>
       )}
 
@@ -623,6 +717,63 @@ export function SettingsPanel({
           </div>
         </section>
       )}
+
+      <section className="setting-group global-settings">
+        <div className="setting-label-row">
+          <span className="setting-label">Global settings</span>
+          <span>Symbols &amp; names</span>
+        </div>
+        <p className="setting-help">
+          Choose how chord types look in symbols. This applies to Chords, Guitar voicings,
+          answer choices, feedback, key names and weak spots.
+        </p>
+
+        <div className="chord-symbol-grid">
+          {CHORD_SYMBOL_SETTING_ROWS.map((row) => (
+            <label key={row.key} className="chord-symbol-field" title={row.help}>
+              <span>{row.label}</span>
+              <select
+                value={settings.chordSymbolStyle[row.key]}
+                onChange={(event) =>
+                  onChordSymbolStyleChange({
+                    ...settings.chordSymbolStyle,
+                    [row.key]: event.target.value,
+                  } as ChordSymbolStyle)
+                }
+                aria-label={`${row.label} chord symbol`}
+              >
+                {row.options.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
+
+        <div className="toggle-list global-toggle-list">
+          <div className="toggle-row">
+            <div>
+              <p className="toggle-title">German note names</p>
+              <p className="toggle-desc">
+                Use H for B natural and B for B♭. Applies to notes, keys and chords in every
+                mode.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.germanNoteNames}
+              aria-label="German note names"
+              className={`switch ${settings.germanNoteNames ? 'is-on' : ''}`}
+              onClick={() => onGermanNoteNamesChange(!settings.germanNoteNames)}
+            >
+              <span />
+            </button>
+          </div>
+        </div>
+      </section>
 
       <section className="setting-group">
         <div className="setting-label-row">

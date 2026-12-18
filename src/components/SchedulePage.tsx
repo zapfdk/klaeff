@@ -11,14 +11,17 @@ import {
   type TrainingSchedule,
 } from '../music/schedule';
 import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS, categoryInfo } from '../music/exercises';
+import { GUITAR_COMPLEXITIES } from '../music/guitar';
 import {
   LEDGER_LINE_OPTIONS,
   PRESETS,
   getPresetFor,
   type CategoryId,
+  type ChordPool,
   type ChordSet,
   type ClefSetting,
   type Direction,
+  type GuitarComplexity,
   type IntervalPresetId,
   type KeyFlavor,
   type KeyMode,
@@ -83,6 +86,12 @@ const CHORD_SET_OPTIONS: { id: ChordSet; label: string }[] = [
   { id: 'triads', label: 'Triads' },
   { id: 'mixed', label: 'Triads and 7ths' },
   { id: 'sevenths', label: '7th chords' },
+];
+
+const CHORD_POOL_OPTIONS: { id: ChordPool; label: string }[] = [
+  { id: 'diatonic', label: 'Diatonic' },
+  { id: 'both', label: 'Diatonic and non-diatonic' },
+  { id: 'non-diatonic', label: 'Non-diatonic' },
 ];
 
 const KEY_FLAVOR_OPTIONS: { id: KeyFlavor; label: string }[] = [
@@ -329,6 +338,21 @@ export function SchedulePage({
               </select>
             </label>
             <label className="schedule-field">
+              <span>Chord pool</span>
+              <select
+                value={options.chordPool ?? 'diatonic'}
+                onChange={(event) =>
+                  changeOptions('chords', { chordPool: event.target.value as ChordPool })
+                }
+              >
+                {CHORD_POOL_OPTIONS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="schedule-field">
               <span>Clef</span>
               <select
                 value={options.clef ?? 'treble'}
@@ -419,6 +443,26 @@ export function SchedulePage({
               Swing eighths
             </label>
           </>
+        );
+      case 'guitar-voicings':
+        return (
+          <label className="schedule-field">
+            <span>Chord complexity</span>
+            <select
+              value={options.guitarComplexity ?? 'triads'}
+              onChange={(event) =>
+                changeOptions('guitar-voicings', {
+                  guitarComplexity: event.target.value as GuitarComplexity,
+                })
+              }
+            >
+              {GUITAR_COMPLEXITIES.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
         );
       default:
         return (

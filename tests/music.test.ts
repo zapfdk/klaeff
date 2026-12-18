@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   ALL_KEYS,
+  DEFAULT_CHORD_SYMBOL_STYLE,
   DEFAULT_SETTINGS,
   INTERVALS,
   KEYS,
   LETTER_INDEX,
   MINOR_KEYS,
   accidentalSymbol,
+  displayKeyName,
+  displayKeySignature,
+  displayNoteName,
   getKey,
   guitarPlayableMidis,
   keysForFlavor,
@@ -25,6 +29,7 @@ import {
   parseChordInput,
   rhythmTiming,
   weakSpotLabel,
+  type ChordQuality,
   type ChordQuestion,
   type KeySignatureQuestion,
   type NoteQuestion,
@@ -34,6 +39,7 @@ import {
 import {
   SCHEDULE_TEMPLATES,
   applyModeOptions,
+  defaultModeOptions,
   defaultSchedule,
   sanitizeSchedule,
   scheduleModeMinutes,
@@ -46,6 +52,17 @@ import {
   nextReminderAt,
   parseReminderTime,
 } from '../src/music/reminder';
+import {
+  GUITAR_CHORD_DEFS,
+  chordsForComplexity,
+  evaluateGuitarVoicing,
+  requiredToneLabels,
+} from '../src/music/guitar';
+import {
+  formatChordSuffix,
+  sanitizeChordSymbolStyle,
+  type ChordSuffixId,
+} from '../src/music/chordSymbols';
 
 function settings(patch: Partial<Settings> = {}): Settings {
   return {
@@ -347,6 +364,10 @@ describe('chords', () => {
     expect(parseChordInput('m7')).toEqual({ root: null, quality: 'min7' });
     expect(parseChordInput('M7')).toEqual({ root: null, quality: 'maj7' });
     expect(parseChordInput('halfdim7')).toEqual({ root: null, quality: 'halfdim7' });
+    expect(parseChordInput('C−7')).toEqual({ root: 'C', quality: 'min7' });
+    expect(parseChordInput('F-7')).toEqual({ root: 'F', quality: 'min7' });
+    expect(parseChordInput('CΔ7')).toEqual({ root: 'C', quality: 'maj7' });
+    expect(parseChordInput('CΔ')).toEqual({ root: 'C', quality: 'maj7' });
     expect(parseChordInput('Hmaj7')).toBeNull();
   });
 });
@@ -694,5 +715,481 @@ describe('chord symbols', () => {
     expect(seventh.options.map((option) => option.label).sort()).toEqual(
       [`${seventhRoot}7`, `${seventhRoot}maj7`, `${seventhRoot}m7`, `${seventhRoot}m7♭5`, `${seventhRoot}dim7`].sort(),
     );
+  });
+});
+
+describe('guitar voicings', () => {
+  const rootC = { name: 'C', pc: 0 };
+  const chordDef = (id: string) => {
+    const found = GUITAR_CHORD_DEFS.find((chord) => chord.id === id);
+    if (!found) throw new Error(`Missing chord ${id}`);
+    return found;
+  };
+
+  it('accepts open C and G major shapes', () => {
+    const cMajor = evaluateGuitarVoicing(rootC, chordDef('major'), [
+      { stringIndex: 4, fret: 3 },
+      { stringIndex: 3, fret: 2 },
+      { stringIndex: 2, fret: 0 },
+      { stringIndex: 1, fret: 1 },
+      { stringIndex: 0, fret: 0 },
+    ]);
+    expect(cMajor.valid).toBe(true);
+    expect(cMajor.issues).toEqual([]);
+
+    const gMajor = evaluateGuitarVoicing({ name: 'G', pc: 7 }, chordDef('major'), [
+      { stringIndex: 5, fret: 3 },
+      { stringIndex: 4, fret: 2 },
+      { stringIndex: 3, fret: 0 },
+      { stringIndex: 2, fret: 0 },
+      { stringIndex: 1, fret: 0 },
+      { stringIndex: 0, fret: 3 },
+    ]);
+    expect(gMajor.valid).toBe(true);
+  });
+
+  it('rejects non-chord tones and missing required tones', () => {
+    const result = evaluateGuitarVoicing(rootC, chordDef('major'), [
+      { stringIndex: 4, fret: 3 },
+      { stringIndex: 3, fret: 3 },
+      { stringIndex: 2, fret: 0 },
+    ]);
+    expect(result.valid).toBe(false);
+    expect(result.issues.some((issue) => issue.includes('Not a chord tone of C: F'))).toBe(true);
+    expect(result.issues.some((issue) => issue.includes('Missing required chord tones: E (3rd)'))).toBe(true);
+  });
+
+  it('requires the extension named in the symbol', () => {
+    const c9 = evaluateGuitarVoicing(rootC, chordDef('9'), [
+      { stringIndex: 4, fret: 3 },
+      { stringIndex: 3, fret: 2 },
+      { stringIndex: 2, fret: 3 },
+      { stringIndex: 0, fret: 0 },
+    ]);
+    expect(c9.valid).toBe(false);
+    expect(c9.issues.some((issue) => issue.includes('Missing required chord tones: D (9th)'))).toBe(true);
+    expect(requiredToneLabels(rootC, chordDef('13'))).toEqual([
+      'C (root)',
+      'E (3rd)',
+      'B♭ (7th)',
+      'A (13th)',
+    ]);
+  });
+
+  it('checks fret span, bass note and barre playability', () => {
+    const wide = evaluateGuitarVoicing(rootC, chordDef('major'), [
+      { stringIndex: 5, fret: 8 },
+      { stringIndex: 4, fret: 12 },
+      { stringIndex: 3, fret: 5 },
+    ]);
+    expect(wide.issues.some((issue) => issue.includes('Fret span is 8 frets'))).toBe(true);
+
+    const thirdInBass = evaluateGuitarVoicing(rootC, chordDef('major'), [
+      { stringIndex: 5, fret: 0 },
+      { stringIndex: 4, fret: 3 },
+      { stringIndex: 3, fret: 5 },
+    ]);
+    expect(thirdInBass.issues.some((issue) => issue.includes('lowest note should be the root or fifth'))).toBe(true);
+
+    const noBarre = evaluateGuitarVoicing(rootC, chordDef('major'), [
+      { stringIndex: 5, fret: 1 },
+      { stringIndex: 4, fret: 2 },
+      { stringIndex: 3, fret: 3 },
+      { stringIndex: 2, fret: 4 },
+      { stringIndex: 1, fret: 4 },
+    ]);
+    expect(noBarre.issues.some((issue) => issue.includes('barre'))).toBe(true);
+  });
+
+  it('generates guitar questions for each complexity level', () => {
+    expect(chordsForComplexity('triads').length).toBeLessThan(chordsForComplexity('sevenths').length);
+    expect(chordsForComplexity('sevenths').length).toBeLessThan(
+      chordsForComplexity('extensions').length,
+    );
+    for (const complexity of ['triads', 'sevenths', 'extensions'] as const) {
+      const question = generateQuestion(
+        settings({ category: 'guitar-voicings', guitarComplexity: complexity }),
+      );
+      expect(question.category).toBe('guitar-voicings');
+      if (question.category !== 'guitar-voicings') continue;
+      expect(question.chordSymbol).toBe(`${question.root.name}${question.chord.symbol}`);
+      expect(question.options).toEqual([]);
+      expect(question.complexity).toBe(complexity);
+    }
+  });
+});
+
+describe('chord symbol style', () => {
+  const jazz = {
+    major: 'M',
+    minor: '−',
+    major7: 'Δ7',
+    minor7: '−7',
+    diminished: '°',
+    augmented: '+',
+    halfdim7: 'ø7',
+    dim7: '°7',
+  } as const;
+
+  it('formats common chord types in the chosen style', () => {
+    expect(formatChordSuffix('major', jazz)).toBe('M');
+    expect(formatChordSuffix('minor', jazz)).toBe('−');
+    expect(formatChordSuffix('maj7', jazz)).toBe('Δ7');
+    expect(formatChordSuffix('min7', jazz)).toBe('−7');
+    expect(formatChordSuffix('diminished', jazz)).toBe('°');
+    expect(formatChordSuffix('augmented', jazz)).toBe('+');
+    expect(formatChordSuffix('halfdim7', jazz)).toBe('ø7');
+    expect(formatChordSuffix('dim7', jazz)).toBe('°7');
+    expect(formatChordSuffix('maj9', jazz)).toBe('Δ9');
+    expect(formatChordSuffix('m9', jazz)).toBe('−9');
+    expect(formatChordSuffix('maj13', jazz)).toBe('Δ13');
+    expect(formatChordSuffix('m13', jazz)).toBe('−13');
+    expect(formatChordSuffix('madd9', jazz)).toBe('−add9');
+  });
+
+  it('uses the style in chord choices and feedback', () => {
+    const style = { ...jazz, major: 'maj', minor: 'min' } as const;
+    for (let i = 0; i < 30; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'chords',
+          keyMode: 'fixed',
+          fixedKey: 'C',
+          keyFlavor: 'major',
+          chordSet: 'triads',
+          chordSymbolStyle: { ...style },
+        }),
+      ) as ChordQuestion;
+      const root = question.notes[0].name;
+      for (const option of question.options) {
+        expect(option.label).toBe(
+          `${root}${formatChordSuffix(option.id as ChordQuality, style)}`,
+        );
+      }
+      expect(question.feedbackText).toContain(
+        `${root}${formatChordSuffix(question.correctId as ChordQuality, style)}`,
+      );
+    }
+  });
+
+  it('uses the style in guitar chord symbols and weak spots', () => {
+    for (let i = 0; i < 25; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'guitar-voicings',
+          guitarComplexity: 'extensions',
+          chordSymbolStyle: { ...jazz },
+        }),
+      );
+      if (question.category !== 'guitar-voicings') continue;
+      expect(question.chordSymbol).toBe(
+        `${question.root.name}${formatChordSuffix(question.chord.id as ChordSuffixId, jazz)}`,
+      );
+      expect(question.correctId).toBe(`${question.root.name}${question.chord.symbol}`);
+      expect(weakSpotLabel('guitar-voicings', question.correctId, jazz)).toBe(
+        question.chordSymbol,
+      );
+    }
+    expect(weakSpotLabel('chords', 'minor', jazz)).toBe('−');
+    expect(weakSpotLabel('guitar-voicings', 'Am7', jazz)).toBe('A−7');
+    expect(weakSpotLabel('guitar-voicings', 'B♭m7♭5', jazz)).toBe('B♭ø7');
+  });
+
+  it('uses the style in voicing feedback', () => {
+    const cMinor = GUITAR_CHORD_DEFS.find((chord) => chord.id === 'minor');
+    if (!cMinor) throw new Error('Missing minor chord');
+    const result = evaluateGuitarVoicing(
+      { name: 'C', pc: 0 },
+      cMinor,
+      [{ stringIndex: 5, fret: 1 }],
+      jazz,
+    );
+    expect(result.issues.some((issue) => issue.includes('Not a chord tone of C−: F'))).toBe(true);
+  });
+
+  it('sanitizes saved symbol styles', () => {
+    expect(sanitizeChordSymbolStyle(null)).toEqual(DEFAULT_CHORD_SYMBOL_STYLE);
+    expect(sanitizeChordSymbolStyle({ minor: 'bogus', major7: 'Δ7' })).toEqual({
+      ...DEFAULT_CHORD_SYMBOL_STYLE,
+      major7: 'Δ7',
+    });
+  });
+});
+
+describe('german note names', () => {
+  it('maps B to H and B♭ to B in note and key names', () => {
+    expect(displayNoteName('B', true)).toBe('H');
+    expect(displayNoteName('B♭', true)).toBe('B');
+    expect(displayNoteName('B♯', true)).toBe('H♯');
+    expect(displayNoteName('B', false)).toBe('B');
+    expect(displayKeyName('B major', true)).toBe('H major');
+    expect(displayKeyName('B♭ minor', true)).toBe('B minor');
+    expect(displayKeySignature(getKey('Bb'), true)).toBe('2 flats (B, E♭)');
+  });
+
+  it('shows German labels in note reading while keeping option ids stable', () => {
+    const fMajor = generateQuestion(
+      settings({
+        category: 'note-reading',
+        keyMode: 'fixed',
+        fixedKey: 'F',
+        noteAccidentals: true,
+        germanNoteNames: true,
+      }),
+      null,
+    ) as NoteQuestion;
+    expect(fMajor.germanNoteNames).toBe(true);
+    expect(fMajor.options.map((option) => option.id)).toContain('B♭');
+    expect(fMajor.options.find((option) => option.id === 'B♭')?.label).toBe('B');
+
+    let sawH = false;
+    for (let i = 0; i < 80; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'note-reading',
+          keyMode: 'fixed',
+          fixedKey: 'C',
+          noteAccidentals: true,
+          germanNoteNames: true,
+        }),
+        null,
+      ) as NoteQuestion;
+      expect(question.options.some((option) => option.id === question.correctId)).toBe(true);
+      expect(question.feedbackText).toContain(question.note.display);
+      expect(question.options.some((option) => option.label.includes('B♭'))).toBe(false);
+      if (question.note.name === 'B') {
+        sawH = true;
+        expect(question.note.display.startsWith('H')).toBe(true);
+      }
+    }
+    expect(sawH).toBe(true);
+  });
+
+  it('uses German roots in chord symbols and typed chord input', () => {
+    expect(parseChordInput('Hm7', true)).toEqual({ root: 'B', quality: 'min7' });
+    expect(parseChordInput('Bm7', true)).toEqual({ root: 'B♭', quality: 'min7' });
+    expect(parseChordInput('Hm7')).toBeNull();
+    expect(parseChordInput('Hmaj7')).toBeNull();
+
+    let sawBFlatRoot = false;
+    for (let i = 0; i < 80; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'chords',
+          keyMode: 'fixed',
+          fixedKey: 'F',
+          keyFlavor: 'major',
+          chordSet: 'triads',
+          germanNoteNames: true,
+        }),
+        null,
+      ) as ChordQuestion;
+      expect(question.feedbackText).not.toContain('B♭');
+      for (const option of question.options) {
+        expect(option.label).not.toContain('B♭');
+      }
+      if (question.notes[0].name === 'B♭') {
+        sawBFlatRoot = true;
+        expect(question.options.every((option) => option.label.startsWith('B'))).toBe(true);
+        expect(question.feedbackText).toContain('B');
+      }
+    }
+    expect(sawBFlatRoot).toBe(true);
+  });
+
+  it('uses German names in guitar voicings and voicing feedback', () => {
+    const major = GUITAR_CHORD_DEFS.find((chord) => chord.id === 'major');
+    if (!major) throw new Error('Missing major chord');
+    expect(requiredToneLabels({ name: 'B', pc: 11 }, major, true)).toEqual([
+      'H (root)',
+      'D♯ (3rd)',
+    ]);
+    const result = evaluateGuitarVoicing(
+      { name: 'B', pc: 11 },
+      major,
+      [{ stringIndex: 5, fret: 0 }],
+      DEFAULT_CHORD_SYMBOL_STYLE,
+      true,
+    );
+    expect(result.issues.some((issue) => issue.includes('Not a chord tone of H: E'))).toBe(true);
+
+    let sawBOrFlat = false;
+    for (let i = 0; i < 120; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'guitar-voicings',
+          guitarComplexity: 'triads',
+          germanNoteNames: true,
+        }),
+        null,
+      );
+      if (question.category !== 'guitar-voicings') continue;
+      expect(question.germanNoteNames).toBe(true);
+      expect(question.chordSymbol.startsWith(displayNoteName(question.root.name, true))).toBe(
+        true,
+      );
+      expect(question.chordSymbol).not.toContain('B♭');
+      if (question.root.name === 'B' || question.root.name === 'B♭') {
+        sawBOrFlat = true;
+        expect(question.chordSymbol.startsWith(question.root.name === 'B' ? 'H' : 'B')).toBe(
+          true,
+        );
+      }
+    }
+    expect(sawBOrFlat).toBe(true);
+  });
+
+  it('uses German key names and weak-spot labels', () => {
+    const question = generateQuestion(
+      settings({ category: 'key-signatures', keyFlavor: 'major', germanNoteNames: true }),
+      null,
+    ) as KeySignatureQuestion;
+    expect(question.germanNoteNames).toBe(true);
+    expect(question.options.find((option) => option.id === 'B')?.label).toBe('H major');
+    expect(question.options.find((option) => option.id === 'Bb')?.label).toBe('B major');
+    expect(question.options.some((option) => option.label.includes('B♭'))).toBe(false);
+    expect(question.feedbackText).not.toContain('B♭');
+
+    expect(weakSpotLabel('note-reading', 'B', DEFAULT_CHORD_SYMBOL_STYLE, true)).toBe('H');
+    expect(weakSpotLabel('note-reading', 'B♭', DEFAULT_CHORD_SYMBOL_STYLE, true)).toBe('B');
+    expect(weakSpotLabel('key-signatures', 'Bb', DEFAULT_CHORD_SYMBOL_STYLE, true)).toBe(
+      'B major',
+    );
+    expect(
+      weakSpotLabel('guitar-voicings', 'B♭m7♭5', DEFAULT_CHORD_SYMBOL_STYLE, true),
+    ).toBe('Bm7♭5');
+  });
+});
+
+describe('non-diatonic chords', () => {
+  const TRIAD_INTERVALS: Record<string, number[]> = {
+    major: [0, 4, 7],
+    minor: [0, 3, 7],
+    diminished: [0, 3, 6],
+    augmented: [0, 4, 8],
+  };
+  const SEVENTH_INTERVALS: Record<string, number[]> = {
+    dom7: [0, 4, 7, 10],
+    maj7: [0, 4, 7, 11],
+    min7: [0, 3, 7, 10],
+    halfdim7: [0, 3, 6, 10],
+    dim7: [0, 3, 6, 9],
+  };
+  const cMajorPcs = new Set([0, 2, 4, 5, 7, 9, 11]);
+
+  it('builds non-diatonic triads with notes outside the key', () => {
+    for (let i = 0; i < 80; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'chords',
+          keyMode: 'fixed',
+          fixedKey: 'C',
+          keyFlavor: 'major',
+          chordSet: 'triads',
+          chordPool: 'non-diatonic',
+        }),
+        null,
+      ) as ChordQuestion;
+      expect(question.nonDiatonic).toBe(true);
+      expect(question.degree).toBe(-1);
+      expect(question.notes).toHaveLength(3);
+      expect(question.feedbackText).toContain('non-diatonic chord in C major');
+      expect(question.options.some((option) => option.id === question.correctId)).toBe(true);
+
+      const pcs = question.notes.map((note) => note.midi % 12);
+      expect(pcs.some((pc) => !cMajorPcs.has(pc))).toBe(true);
+      const semitones = question.notes.map((note) => note.midi - question.notes[0].midi);
+      expect(semitones).toEqual(TRIAD_INTERVALS[question.correctId]);
+      for (const note of question.notes) {
+        expect(Math.abs(note.accidental)).toBeLessThanOrEqual(1);
+      }
+      const rootLabel = displayNoteName(question.notes[0].name, false);
+      expect(question.options.every((option) => option.label.startsWith(rootLabel))).toBe(true);
+    }
+  });
+
+  it('builds non-diatonic seventh chords with four notes', () => {
+    for (let i = 0; i < 50; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'chords',
+          keyMode: 'fixed',
+          fixedKey: 'C',
+          keyFlavor: 'major',
+          chordSet: 'sevenths',
+          chordPool: 'non-diatonic',
+        }),
+        null,
+      ) as ChordQuestion;
+      expect(question.nonDiatonic).toBe(true);
+      expect(question.notes).toHaveLength(4);
+      const pcs = question.notes.map((note) => note.midi % 12);
+      expect(pcs.some((pc) => !cMajorPcs.has(pc))).toBe(true);
+      const semitones = question.notes.map((note) => note.midi - question.notes[0].midi);
+      expect(semitones).toEqual(SEVENTH_INTERVALS[question.correctId]);
+      for (const note of question.notes) {
+        expect(Math.abs(note.accidental)).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('mixes diatonic and non-diatonic chords when Both is on', () => {
+    let diatonicCount = 0;
+    let nonDiatonicCount = 0;
+    for (let i = 0; i < 140; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'chords',
+          keyMode: 'fixed',
+          fixedKey: 'C',
+          keyFlavor: 'major',
+          chordSet: 'triads',
+          chordPool: 'both',
+        }),
+        null,
+      ) as ChordQuestion;
+      const pcs = question.notes.map((note) => note.midi % 12);
+      if (question.nonDiatonic) {
+        nonDiatonicCount += 1;
+        expect(question.degree).toBe(-1);
+        expect(pcs.some((pc) => !cMajorPcs.has(pc))).toBe(true);
+      } else {
+        diatonicCount += 1;
+        expect(question.degree).toBeGreaterThanOrEqual(0);
+        expect(pcs.every((pc) => cMajorPcs.has(pc))).toBe(true);
+        expect(question.feedbackText).not.toContain('non-diatonic');
+      }
+    }
+    expect(diatonicCount).toBeGreaterThan(10);
+    expect(nonDiatonicCount).toBeGreaterThan(10);
+  });
+
+  it('supports non-diatonic chords in minor keys', () => {
+    const aMinorPcs = new Set([0, 2, 4, 5, 7, 9, 11]);
+    for (let i = 0; i < 40; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'chords',
+          keyMode: 'fixed',
+          fixedKey: 'Am',
+          keyFlavor: 'minor',
+          chordSet: 'triads',
+          chordPool: 'non-diatonic',
+        }),
+        null,
+      ) as ChordQuestion;
+      expect(question.nonDiatonic).toBe(true);
+      const pcs = question.notes.map((note) => note.midi % 12);
+      expect(pcs.some((pc) => !aMinorPcs.has(pc))).toBe(true);
+    }
+  });
+
+  it('passes the chord pool through schedule options', () => {
+    const base = settings({ category: 'chords', chordSet: 'triads', chordPool: 'diatonic' });
+    expect(defaultModeOptions('chords', base).chordPool).toBe('diatonic');
+    const next = applyModeOptions(base, 'chords', { chordPool: 'non-diatonic' });
+    expect(next.chordPool).toBe('non-diatonic');
+    expect(next.category).toBe('chords');
+    expect(next.chordSet).toBe('triads');
   });
 });

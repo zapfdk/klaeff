@@ -2,6 +2,7 @@ import {
   AudioLines,
   CalendarClock,
   Eye,
+  Guitar,
   KeyRound,
   Layers,
   Lightbulb,
@@ -22,6 +23,7 @@ const CATEGORY_ICONS: Record<CategoryId, LucideIcon> = {
   intervals: AudioLines,
   'note-reading': Eye,
   chords: Layers,
+  'guitar-voicings': Guitar,
   rhythm: Timer,
   'key-signatures': KeyRound,
 };

@@ -4,6 +4,7 @@ import {
   AudioLines,
   Check,
   ClefTreble,
+  Guitar,
   KeyRound,
   Play,
   RefreshCw,
@@ -12,7 +13,9 @@ import {
 } from 'lucide-react';
 import type { PlayMode } from '../music/audio';
 import { categoryInfo, hasAudio, type Question } from '../music/exercises';
-import { CLEFS, type NoteInputMode } from '../music/theory';
+import { CLEFS, displayKeyName, type NoteInputMode } from '../music/theory';
+import { GUITAR_COMPLEXITY_LABELS, type GuitarVoicingNote } from '../music/guitar';
+import { GuitarVoicingInput } from './GuitarVoicingInput';
 import { AudioInput, MidiInput } from './LiveInputs';
 import { FretboardInput, PianoInput } from './NoteInputs';
 import { RhythmTrainer } from './RhythmTrainer';
@@ -43,6 +46,8 @@ interface ExerciseCardProps {
   onChordSubmit?: (text: string) => void;
   refocusChordInput?: boolean;
   onChordInputFocused?: () => void;
+  voicingFeedback?: string[] | null;
+  onGuitarCheck?: (notes: GuitarVoicingNote[]) => void;
   onLiveRecognized?: (text: string) => void;
   maxLedgerLines?: number;
   fretboardStart?: number;
@@ -96,6 +101,8 @@ export function ExerciseCard({
   onChordSubmit,
   refocusChordInput = false,
   onChordInputFocused,
+  voicingFeedback = null,
+  onGuitarCheck,
   onLiveRecognized,
   maxLedgerLines = 2,
   fretboardStart = 0,
@@ -126,6 +133,42 @@ export function ExerciseCard({
       onChordInputFocused?.();
     }
   }, [refocusChordInput, onChordInputFocused, question.id]);
+
+  if (question.category === 'guitar-voicings') {
+    return (
+      <section className="exercise-card" aria-labelledby="exercise-title">
+        <div className="exercise-top">
+          <div>
+            <p className="eyebrow">
+              {meta.eyebrow} {String(question.id).padStart(2, '0')}
+            </p>
+            <h2 id="exercise-title">{meta.heading}</h2>
+          </div>
+
+          <div className="exercise-meta">
+            <span className="meta-chip">
+              <Guitar size={14} aria-hidden="true" />
+              {GUITAR_COMPLEXITY_LABELS[question.complexity]}
+            </span>
+            <span className="meta-chip">Standard tuning</span>
+            <button type="button" className="ghost-button" onClick={onSkip}>
+              <RefreshCw size={15} aria-hidden="true" />
+              New question
+            </button>
+          </div>
+        </div>
+
+        <GuitarVoicingInput
+          question={question}
+          status={status}
+          feedback={voicingFeedback}
+          onCheck={onGuitarCheck ?? (() => {})}
+          onNext={onNext}
+        />
+      </section>
+    );
+  }
+
   const answered = status !== 'idle';
   const isCorrect = status === 'correct';
   const audio = hasAudio(question);
@@ -152,7 +195,7 @@ export function ExerciseCard({
             <>
               <span className="meta-chip">
                 <KeyRound size={14} aria-hidden="true" />
-                {question.key.name}
+                {displayKeyName(question.key.name, question.germanNoteNames ?? false)}
               </span>
               <span className="meta-chip">
                 <ClefTreble size={14} aria-hidden="true" />
@@ -394,9 +437,19 @@ export function ExerciseCard({
           noteInput !== 'midi' &&
           noteInput !== 'audio' && (
             <p className="keyboard-hint">
-              Type the note name to answer. For accidentals, type the sign first:{' '}
-              <kbd>b</kbd> <kbd>B</kbd> for B♭ and <kbd>#</kbd> or <kbd>s</kbd> <kbd>F</kbd>{' '}
-              for F♯.
+              {question.germanNoteNames ? (
+                <>
+                  Type the note name to answer. Use <kbd>H</kbd> for B natural and{' '}
+                  <kbd>B</kbd> for B♭. For other accidentals, type the sign first:{' '}
+                  <kbd>#</kbd> or <kbd>s</kbd> <kbd>F</kbd> for F♯.
+                </>
+              ) : (
+                <>
+                  Type the note name to answer. For accidentals, type the sign first:{' '}
+                  <kbd>b</kbd> <kbd>B</kbd> for B♭ and <kbd>#</kbd> or <kbd>s</kbd>{' '}
+                  <kbd>F</kbd> for F♯.
+                </>
+              )}
             </p>
           )}
 
@@ -444,7 +497,11 @@ export function ExerciseCard({
               ref={chordInputRef}
               type="text"
               className="chord-input"
-              placeholder="Type chord name, e.g. Dm7 or G7"
+              placeholder={
+                question.germanNoteNames
+                  ? 'Type chord name, e.g. Dm7 or H7'
+                  : 'Type chord name, e.g. Dm7 or G7'
+              }
               aria-label="Chord name"
               value={chordText}
               onChange={(event) => setChordText(event.target.value)}
@@ -466,9 +523,20 @@ export function ExerciseCard({
 
         {question.category === 'key-signatures' && (
           <p className="keyboard-hint">
-            Type the key name to answer: a letter such as <kbd>C</kbd>, a sharp as{' '}
-            <kbd>#</kbd> or <kbd>s</kbd> then <kbd>F</kbd>, a flat as <kbd>b</kbd>{' '}
-            <kbd>B</kbd>. For a key on B, press <kbd>b</kbd> and wait, or press Enter.
+            {question.germanNoteNames ? (
+              <>
+                Type the key name to answer: <kbd>H</kbd> for B natural and <kbd>B</kbd> for
+                B♭. Use <kbd>#</kbd> or <kbd>s</kbd> then <kbd>F</kbd> for F♯, and{' '}
+                <kbd>b</kbd> then <kbd>A</kbd> for A♭. For a key on B, press <kbd>b</kbd> and
+                wait, or press Enter.
+              </>
+            ) : (
+              <>
+                Type the key name to answer: a letter such as <kbd>C</kbd>, a sharp as{' '}
+                <kbd>#</kbd> or <kbd>s</kbd> then <kbd>F</kbd>, a flat as <kbd>b</kbd>{' '}
+                <kbd>B</kbd>. For a key on B, press <kbd>b</kbd> and wait, or press Enter.
+              </>
+            )}
           </p>
         )}
 
@@ -483,9 +551,18 @@ export function ExerciseCard({
         {question.category === 'chords' && (
           <p className="keyboard-hint">
             Press <kbd>1</kbd>–<kbd>{question.options.length}</kbd> to choose an answer, or type
-            the chord name with its root, for example <kbd>Dm7</kbd> or <kbd>G7</kbd>, and press
-            Enter. You can also type only the type: <kbd>m7</kbd>, <kbd>maj7</kbd>,{' '}
-            <kbd>7</kbd>, <kbd>dim</kbd>, <kbd>aug</kbd>.
+            the chord name with its root, for example{' '}
+            {question.germanNoteNames ? (
+              <>
+                <kbd>Dm7</kbd>, <kbd>H7</kbd> or <kbd>B7</kbd>
+              </>
+            ) : (
+              <>
+                <kbd>Dm7</kbd> or <kbd>G7</kbd>
+              </>
+            )}
+            , and press Enter. You can also type only the type: <kbd>m7</kbd>,{' '}
+            <kbd>maj7</kbd>, <kbd>7</kbd>, <kbd>dim</kbd>, <kbd>aug</kbd>.
           </p>
         )}
       </div>

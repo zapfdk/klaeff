@@ -1,4 +1,5 @@
 import { RHYTHM_LEVELS, RHYTHM_METERS, RHYTHM_TEMPOS } from './exercises';
+import { GUITAR_COMPLEXITY_LABELS } from './guitar';
 import {
   ALL_KEYS,
   CLEF_IDS,
@@ -10,9 +11,11 @@ import {
   keysForFlavor,
   normalizeIntervals,
   type CategoryId,
+  type ChordPool,
   type ChordSet,
   type ClefSetting,
   type Direction,
+  type GuitarComplexity,
   type IntervalId,
   type KeyFlavor,
   type KeyMode,
@@ -26,6 +29,7 @@ export const CATEGORY_ORDER: CategoryId[] = [
   'intervals',
   'note-reading',
   'chords',
+  'guitar-voicings',
   'rhythm',
   'key-signatures',
 ];
@@ -39,6 +43,8 @@ export interface ModeOptions {
   noteInput?: NoteInputMode;
   noteOctave?: boolean;
   chordSet?: ChordSet;
+  chordPool?: ChordPool;
+  guitarComplexity?: GuitarComplexity;
   rhythmLevel?: RhythmLevel;
   rhythmBpm?: number;
   rhythmMeter?: RhythmMeter;
@@ -79,6 +85,7 @@ const VALID_CLEFS: ClefSetting[] = [...CLEF_IDS, 'mixed'];
 const VALID_DIRECTIONS: Direction[] = ['up', 'down', 'mixed', 'together'];
 const VALID_NOTE_INPUTS: NoteInputMode[] = ['buttons', 'piano', 'fretboard', 'midi', 'audio'];
 const VALID_CHORD_SETS: ChordSet[] = ['triads', 'mixed', 'sevenths'];
+const VALID_CHORD_POOLS: ChordPool[] = ['diatonic', 'both', 'non-diatonic'];
 const VALID_KEY_FLAVORS: KeyFlavor[] = ['major', 'minor', 'both'];
 
 function optionsFromSettings(category: CategoryId, settings: Settings): ModeOptions {
@@ -106,11 +113,14 @@ function optionsFromSettings(category: CategoryId, settings: Settings): ModeOpti
     case 'chords':
       return {
         chordSet: settings.chordSet,
+        chordPool: settings.chordPool,
         clef: settings.clef,
         keyMode: settings.keyMode,
         keyFlavor: settings.keyFlavor,
         fixedKey: settings.fixedKey,
       };
+    case 'guitar-voicings':
+      return { guitarComplexity: settings.guitarComplexity };
     case 'rhythm':
       return {
         rhythmLevel: settings.rhythmLevel,
@@ -156,6 +166,16 @@ export function applyModeOptions(base: Settings, category: CategoryId, options: 
   if (options.noteInput && VALID_NOTE_INPUTS.includes(options.noteInput)) next.noteInput = options.noteInput;
   if (typeof options.noteOctave === 'boolean') next.noteOctave = options.noteOctave;
   if (options.chordSet && VALID_CHORD_SETS.includes(options.chordSet)) next.chordSet = options.chordSet;
+  if (options.chordPool && VALID_CHORD_POOLS.includes(options.chordPool)) {
+    next.chordPool = options.chordPool;
+  }
+  if (
+    options.guitarComplexity === 'triads' ||
+    options.guitarComplexity === 'sevenths' ||
+    options.guitarComplexity === 'extensions'
+  ) {
+    next.guitarComplexity = options.guitarComplexity;
+  }
   if (options.rhythmLevel && RHYTHM_LEVELS.some((level) => level.id === options.rhythmLevel)) {
     next.rhythmLevel = options.rhythmLevel;
   }
@@ -407,6 +427,21 @@ const rawTemplates: (Omit<ScheduleTemplate, 'modes'> & {
     ],
   },
   {
+    id: 'guitar-shapes',
+    name: 'Guitar shapes',
+    level: 'Intermediate',
+    focus: 'Fretboard chords',
+    description: 'Build triads and seventh chords on the guitar fretboard from chord symbols.',
+    sessionMinutes: 12,
+    modes: [
+      {
+        category: 'guitar-voicings',
+        minutes: 12,
+        options: { guitarComplexity: 'sevenths' },
+      },
+    ],
+  },
+  {
     id: 'all-round',
     name: 'All-round exam',
     level: 'Advanced',
@@ -589,6 +624,16 @@ function sanitizeModeOptions(category: CategoryId, input: unknown): ModeOptions 
   if (typeof raw.chordSet === 'string' && VALID_CHORD_SETS.includes(raw.chordSet as ChordSet)) {
     result.chordSet = raw.chordSet as ChordSet;
   }
+  if (typeof raw.chordPool === 'string' && VALID_CHORD_POOLS.includes(raw.chordPool as ChordPool)) {
+    result.chordPool = raw.chordPool as ChordPool;
+  }
+  if (
+    raw.guitarComplexity === 'triads' ||
+    raw.guitarComplexity === 'sevenths' ||
+    raw.guitarComplexity === 'extensions'
+  ) {
+    result.guitarComplexity = raw.guitarComplexity;
+  }
   if (
     typeof raw.rhythmLevel === 'number' &&
     RHYTHM_LEVELS.some((level) => level.id === raw.rhythmLevel)
@@ -635,10 +680,19 @@ export function modeOptionSummary(category: CategoryId, options: ModeOptions): s
       return `${options.clef ?? 'treble'} clef · ${options.noteInput ?? 'buttons'} · ${
         options.noteAccidentals ? 'accidentals' : 'key notes only'
       }`;
-    case 'chords':
+    case 'chords': {
+      const pool =
+        options.chordPool === 'non-diatonic'
+          ? 'non-diatonic'
+          : options.chordPool === 'both'
+            ? 'diatonic + non-diatonic'
+            : 'diatonic';
       return `${options.chordSet === 'sevenths' ? '7th chords' : options.chordSet === 'triads' ? 'triads' : 'triads and 7ths'} · ${
         options.clef ?? 'treble'
-      } clef`;
+      } clef · ${pool}`;
+    }
+    case 'guitar-voicings':
+      return `${GUITAR_COMPLEXITY_LABELS[options.guitarComplexity ?? 'triads']} · standard tuning`;
     case 'rhythm':
       return `Level ${options.rhythmLevel ?? 1} · ${options.rhythmBpm ?? 80} BPM`;
     default:

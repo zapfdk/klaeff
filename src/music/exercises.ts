@@ -6,10 +6,14 @@ import {
   KEYS,
   LETTERS,
   LETTER_INDEX,
+  DEFAULT_CHORD_SYMBOL_STYLE,
   MAX_LEDGER_LINES,
   MINOR_KEYS,
   PRESETS,
   accidentalSymbol,
+  displayKeyName,
+  displayKeySignature,
+  displayNoteName,
   getKey,
   guitarPlayableMidis,
   keysForFlavor,
@@ -21,7 +25,9 @@ import {
   transposeByInterval,
   type AnswerDirection,
   type CategoryId,
+  type ChordSymbolStyle,
   type ClefId,
+  type GuitarComplexity,
   type IntervalDef,
   type IntervalId,
   type KeyDef,
@@ -32,6 +38,15 @@ import {
   type RhythmMeter,
   type Settings,
 } from './theory';
+import { formatChordSuffix, type ChordSuffixId } from './chordSymbols';
+import {
+  GUITAR_CHORD_DEFS,
+  GUITAR_COMPLEXITY_LABELS,
+  GUITAR_ROOTS,
+  pickGuitarQuestion,
+  type GuitarChordDef,
+  type GuitarRoot,
+} from './guitar';
 
 export interface Choice {
   id: string;
@@ -60,6 +75,8 @@ export interface BaseQuestionData {
   directionLabel: string;
   staffHint: string;
   staffAria: string;
+  // When true, the learner reads German note names: B natural is H and B♭ is B.
+  germanNoteNames?: boolean;
 }
 
 export interface IntervalQuestion extends BaseQuestionData {
@@ -81,6 +98,15 @@ export interface ChordQuestion extends BaseQuestionData {
   notes: Note[];
   kind: ChordKind;
   degree: number;
+  nonDiatonic: boolean;
+}
+
+export interface GuitarVoicingQuestion extends BaseQuestionData {
+  category: 'guitar-voicings';
+  root: GuitarRoot;
+  chord: GuitarChordDef;
+  chordSymbol: string;
+  complexity: GuitarComplexity;
 }
 
 export interface RhythmStep {
@@ -107,6 +133,7 @@ export type Question =
   | IntervalQuestion
   | NoteQuestion
   | ChordQuestion
+  | GuitarVoicingQuestion
   | RhythmQuestion
   | KeySignatureQuestion;
 
@@ -149,6 +176,15 @@ export const CATEGORIES: CategoryInfo[] = [
     tip: 'Check the third first: major or minor. Then check the fifth and, for seventh chords, the seventh.',
   },
   {
+    id: 'guitar-voicings',
+    label: 'Guitar voicings',
+    title: 'Guitar voicings',
+    intro: 'Read the chord symbol, then build a playable voicing on the guitar fretboard.',
+    eyebrow: 'Voicing',
+    heading: 'Build that chord',
+    tip: 'Start from the root on a low string. Then add the 3rd and the color tones on nearby strings.',
+  },
+  {
     id: 'rhythm',
     label: 'Rhythm',
     title: 'Rhythm trainer',
@@ -173,7 +209,7 @@ export function categoryInfo(id: CategoryId): CategoryInfo {
 }
 
 export function hasAudio(question: Question): boolean {
-  return question.category !== 'key-signatures';
+  return question.category !== 'key-signatures' && question.category !== 'guitar-voicings';
 }
 
 export const NOTE_VALUES: NoteValueDef[] = [
@@ -344,6 +380,11 @@ const CHORD_SUFFIXES: Record<string, ChordQuality> = {
   'Δ7': 'maj7',
   m7: 'min7',
   min7: 'min7',
+  '-': 'minor',
+  '−': 'minor',
+  '-7': 'min7',
+  '−7': 'min7',
+  'Δ': 'maj7',
   m7b5: 'halfdim7',
   'ø7': 'halfdim7',
   'ø': 'halfdim7',
@@ -370,17 +411,32 @@ function qualityForSuffix(suffix: string): ChordQuality | null {
 
 export function parseChordInput(
   input: string,
+  germanNoteNames = false,
 ): { root: string | null; quality: ChordQuality } | null {
   const text = input.trim().replace(/♯/g, '#').replace(/♭/g, 'b');
   if (!text) return null;
 
-  const rootMatch = /^([a-gA-G])([#bs]?)(.*)$/.exec(text);
+  const rootMatch = /^([a-gA-GhH])([#bs]?)(.*)$/.exec(text);
   if (rootMatch) {
-    const letter = rootMatch[1].toUpperCase();
-    const accidental = rootMatch[2] === 'b' ? '♭' : rootMatch[2] ? '♯' : '';
-    const suffix = rootMatch[3];
-    const quality = qualityForSuffix(suffix);
-    if (quality) return { root: `${letter}${accidental}`, quality };
+    let letter = rootMatch[1].toUpperCase();
+    const accidentalChar = rootMatch[2];
+    let accidental = accidentalChar === 'b' ? '♭' : accidentalChar ? '♯' : '';
+    if (letter === 'H' && !germanNoteNames) {
+      // H is not a root letter in English naming. Let the type parser try it.
+    } else {
+      if (germanNoteNames) {
+        if (letter === 'H') {
+          letter = 'B';
+          if (accidentalChar === 'b') accidental = '♭';
+        } else if (letter === 'B') {
+          // German B is B♭. B# (B♭ raised) is B natural.
+          accidental = accidentalChar === '#' ? '' : '♭';
+        }
+      }
+      const suffix = rootMatch[3];
+      const quality = qualityForSuffix(suffix);
+      if (quality) return { root: `${letter}${accidental}`, quality };
+    }
   }
 
   const qualityOnly = qualityForSuffix(text);
@@ -476,6 +532,7 @@ function generateIntervalQuestion(
     settings.intervals.length > 0 ? normalizeIntervals(settings.intervals) : [...PRESETS.common];
   const key = pickKey(settings, previous);
   const clef = pickClef(settings, previous);
+  const german = settings.germanNoteNames;
 
   // Prefer intervals that fit the allowed ledger lines for this key and clef.
   // Some extreme keys cannot fit every interval without more ledger lines.
@@ -525,6 +582,12 @@ function generateIntervalQuestion(
     upper = lower;
   }
 
+  if (german) {
+    lower = { ...lower, display: `${displayNoteName(lower.name, true)}${lower.octave}` };
+    upper = { ...upper, display: `${displayNoteName(upper.name, true)}${upper.octave}` };
+  }
+
+  const keyLabel = displayKeyName(key.name, german);
   const notes: [Note, Note] = direction === 'down' ? [upper, lower] : [lower, upper];
   const movement =
     interval.id === 'P1'
@@ -559,13 +622,14 @@ function generateIntervalQuestion(
     feedbackText: `${movement} is ${withArticle(interval.name)} (${semitonesLabel(
       interval.semitones,
     )}).`,
-    metaLine: `${key.name} · ${CLEFS[clef].name} clef · ${directionLabel}`,
+    metaLine: `${keyLabel} · ${CLEFS[clef].name} clef · ${directionLabel}`,
     directionLabel,
     staffHint: 'Read the two notes',
     staffAria:
       direction === 'together'
-        ? `Music staff with two notes sounded together in ${clefName} clef, key of ${key.name}.`
-        : `Music staff with two notes in ${clefName} clef, key of ${key.name}.`,
+        ? `Music staff with two notes sounded together in ${clefName} clef, key of ${keyLabel}.`
+        : `Music staff with two notes in ${clefName} clef, key of ${keyLabel}.`,
+    germanNoteNames: german,
   };
 }
 
@@ -635,6 +699,7 @@ function generateNoteQuestion(
 ): NoteQuestion {
   const key = pickKey(settings, previous, settings.keyFlavor);
   const clef = pickClef(settings, previous);
+  const german = settings.germanNoteNames;
 
   const rawCollect = (low: number, high: number) =>
     settings.noteAccidentals ? readingNotes(key, low, high) : notesInKey(key, low, high);
@@ -664,30 +729,48 @@ function generateNoteQuestion(
     if (fresh.length > 0) note = pick(fresh);
   }
 
+  if (german) {
+    note = { ...note, display: `${displayNoteName(note.name, true)}${note.octave}` };
+  }
+
+  // Ids stay in the standard spelling. Labels and feedback use the chosen naming.
   const correct = note.name;
   // Every note name used by the exercise is a possible answer, in note order C to B.
   const names = settings.noteAccidentals
     ? readingStepsForKey(key).map((step) => `${step.letter}${accidentalSymbol(step.accidental)}`)
     : LETTERS.map((letter) => `${letter}${accidentalSymbol(key.keyAccidentals[letter])}`);
-  const options: Choice[] = names.map((name) => ({ id: name, label: name }));
+  const options: Choice[] = names.map((name) => ({
+    id: name,
+    label: displayNoteName(name, german),
+  }));
 
+  const keyLabel = displayKeyName(key.name, german);
   const keyAccidental = key.keyAccidentals[note.letter];
   let feedbackText: string;
   if (note.accidental === keyAccidental) {
     feedbackText =
       keyAccidental === 0
         ? `That note is ${note.display}.`
-        : `That note is ${note.display}. In ${key.name}, ${note.letter} is ${accidentalWord(
-            keyAccidental,
-          )}.`;
+        : german
+          ? `That note is ${note.display}. In ${keyLabel}, ${displayNoteName(
+              `${note.letter}${accidentalSymbol(keyAccidental)}`,
+              true,
+            )} is in the key signature.`
+          : `That note is ${note.display}. In ${key.name}, ${note.letter} is ${accidentalWord(
+              keyAccidental,
+            )}.`;
   } else if (note.accidental === 0) {
-    feedbackText = `That note is ${note.display}. The natural sign cancels the ${note.letter}${accidentalSymbol(
-      keyAccidental,
+    feedbackText = `That note is ${note.display}. The natural sign cancels the ${displayNoteName(
+      `${note.letter}${accidentalSymbol(keyAccidental)}`,
+      german,
     )} in the key signature.`;
   } else {
     feedbackText = `That note is ${note.display}. The ${accidentalWord(
       note.accidental,
-    )} sign ${note.accidental > 0 ? 'raises' : 'lowers'} ${note.letter}.`;
+    )} sign ${note.accidental > 0 ? 'raises' : 'lowers'} ${displayNoteName(
+      note.letter,
+      german,
+    )}.`;
   }
   const clefName = CLEFS[clef].name.toLowerCase();
 
@@ -700,10 +783,11 @@ function generateNoteQuestion(
     correctId: correct,
     options,
     feedbackText,
-    metaLine: `${key.name} · ${CLEFS[clef].name} clef`,
+    metaLine: `${keyLabel} · ${CLEFS[clef].name} clef`,
     directionLabel: 'Note reading',
     staffHint: 'Read the note',
-    staffAria: `Music staff with one note in ${clefName} clef, key of ${key.name}.`,
+    staffAria: `Music staff with one note in ${clefName} clef, key of ${keyLabel}.`,
+    germanNoteNames: german,
   };
 }
 
@@ -722,6 +806,147 @@ function chordFor(
   });
 }
 
+type ChordCandidate = { degree: number; notes: Note[]; quality?: ChordQuality };
+
+const CHORD_QUALITIES_BY_KIND: Record<ChordKind, ChordQuality[]> = {
+  triad: ['major', 'minor', 'diminished', 'augmented'],
+  seventh: ['dom7', 'maj7', 'min7', 'halfdim7', 'dim7'],
+};
+
+const CHORD_QUALITY_SEMITONES: Record<ChordQuality, number[]> = {
+  major: [0, 4, 7],
+  minor: [0, 3, 7],
+  diminished: [0, 3, 6],
+  augmented: [0, 4, 8],
+  dom7: [0, 4, 7, 10],
+  maj7: [0, 4, 7, 11],
+  min7: [0, 3, 7, 10],
+  halfdim7: [0, 3, 6, 10],
+  dim7: [0, 3, 6, 9],
+};
+
+const NATURAL_PCS_BY_LETTER = [0, 2, 4, 5, 7, 9, 11];
+
+// Spell a chord in stacked thirds from a root letter and pitch class.
+// Returns null when a tone would need a double sharp or double flat.
+function chordFromRootSpelling(
+  rootLetterIndex: number,
+  rootPc: number,
+  rootOctave: number,
+  quality: ChordQuality,
+): Note[] | null {
+  const semitones = CHORD_QUALITY_SEMITONES[quality];
+  const notes: Note[] = [];
+  for (let index = 0; index < semitones.length; index += 1) {
+    const rawLetter = rootLetterIndex + index * 2;
+    const letterIndex = rawLetter % 7;
+    const octave = rootOctave + Math.floor(rawLetter / 7);
+    const targetPc = ((rootPc + semitones[index]) % 12 + 12) % 12;
+    let accidental = targetPc - NATURAL_PCS_BY_LETTER[letterIndex];
+    if (accidental > 6) accidental -= 12;
+    if (accidental < -6) accidental += 12;
+    if (Math.abs(accidental) > 1) return null;
+    notes.push(makeNote(letterIndex, accidental, octave));
+  }
+  return notes;
+}
+
+function rootSpellingsForPc(pc: number): { letterIndex: number; accidental: number }[] {
+  const spellings: { letterIndex: number; accidental: number }[] = [];
+  for (let letterIndex = 0; letterIndex < 7; letterIndex += 1) {
+    for (const accidental of [-1, 0, 1]) {
+      if (
+        ((NATURAL_PCS_BY_LETTER[letterIndex] + accidental + 12) % 12) ===
+        ((pc % 12) + 12) % 12
+      ) {
+        spellings.push({ letterIndex, accidental });
+      }
+    }
+  }
+  return spellings;
+}
+
+// Chords whose notes all belong to the scale of the key.
+function collectDiatonicChords(
+  key: KeyDef,
+  kind: ChordKind,
+  range: { low: number; high: number },
+): ChordCandidate[] {
+  const found: ChordCandidate[] = [];
+  for (let degree = 0; degree < 7; degree += 1) {
+    for (let octave = 1; octave <= 6; octave += 1) {
+      const notes = chordFor(key, degree, octave, kind);
+      if (notes.every((note) => note.midi >= range.low && note.midi <= range.high)) {
+        found.push({ degree, notes });
+      }
+    }
+  }
+  return found;
+}
+
+// Chords that use at least one note outside the scale of the key.
+function collectNonDiatonicChords(
+  key: KeyDef,
+  kind: ChordKind,
+  range: { low: number; high: number },
+): ChordCandidate[] {
+  const keyPcs = new Set(
+    key.degrees.map(
+      (degree) =>
+        (NATURAL_PCS_BY_LETTER[LETTER_INDEX[degree.letter]] + degree.accidental + 12) % 12,
+    ),
+  );
+  const keyHasFlats = key.degrees.some((degree) => degree.accidental < 0);
+  const qualities = CHORD_QUALITIES_BY_KIND[kind];
+  const best = new Map<string, { score: number; notes: Note[]; quality: ChordQuality }>();
+
+  for (let pc = 0; pc < 12; pc += 1) {
+    for (const spelling of rootSpellingsForPc(pc)) {
+      for (const quality of qualities) {
+        for (let octave = 1; octave <= 6; octave += 1) {
+          const notes = chordFromRootSpelling(spelling.letterIndex, pc, octave, quality);
+          if (!notes) continue;
+          if (!notes.every((note) => note.midi >= range.low && note.midi <= range.high)) {
+            continue;
+          }
+          const pcs = notes.map((note) => ((note.midi % 12) + 12) % 12);
+          // Keep only chords that have a note outside the key.
+          if (pcs.every((item) => keyPcs.has(item))) continue;
+
+          const cost = notes.reduce((sum, note) => sum + Math.abs(note.accidental), 0);
+          const directionPenalty =
+            spelling.accidental === 0
+              ? 0
+              : keyHasFlats
+                ? spelling.accidental > 0
+                  ? 1
+                  : 0
+                : spelling.accidental < 0
+                  ? 1
+                  : 0;
+          const rootNaturalPenalty = spelling.accidental === 0 ? 0 : 1;
+          const score = cost * 100 + directionPenalty * 10 + rootNaturalPenalty;
+          const mapKey = `${pc}-${quality}-${notes[0].midi}`;
+          const existing = best.get(mapKey);
+          if (!existing || score < existing.score) {
+            best.set(mapKey, { score, notes, quality });
+          }
+        }
+      }
+    }
+  }
+
+  return Array.from(best.values()).map((entry) => ({
+    degree: -1,
+    notes: entry.notes,
+    quality: entry.quality,
+  }));
+}
+
+function chordCandidateKey(notes: Note[]): string {
+  return notes.map((note) => note.vexKey).join('|');
+}
+
 function generateChordQuestion(
   settings: Settings,
   previous: ChordQuestion | null,
@@ -736,35 +961,37 @@ function generateChordQuestion(
         ? 'seventh'
         : pick(['triad', 'seventh'] as const);
 
-  const collect = (range: { low: number; high: number }) => {
-    const found: { degree: number; notes: Note[] }[] = [];
-    for (let degree = 0; degree < 7; degree += 1) {
-      for (let octave = 1; octave <= 6; octave += 1) {
-        const notes = chordFor(key, degree, octave, kind);
-        if (notes.every((note) => note.midi >= range.low && note.midi <= range.high)) {
-          found.push({ degree, notes });
-        }
-      }
-    }
-    return found;
-  };
+  const narrowRange = rangeFor(clef, settings.maxLedgerLines);
+  const wideRange = rangeFor(clef, MAX_LEDGER_LINES);
+  let useNonDiatonic =
+    settings.chordPool === 'non-diatonic' ||
+    (settings.chordPool === 'both' &&
+      pick(['diatonic', 'non-diatonic'] as const) === 'non-diatonic');
+  const collect = (range: { low: number; high: number }) =>
+    useNonDiatonic
+      ? collectNonDiatonicChords(key, kind, range)
+      : collectDiatonicChords(key, kind, range);
 
-  let candidates = collect(rangeFor(clef, settings.maxLedgerLines));
-  if (candidates.length === 0) candidates = collect(rangeFor(clef, MAX_LEDGER_LINES));
+  let candidates = collect(narrowRange);
+  if (candidates.length === 0) candidates = collect(wideRange);
+  if (candidates.length === 0 && useNonDiatonic) {
+    useNonDiatonic = false;
+    candidates = collectDiatonicChords(key, kind, narrowRange);
+    if (candidates.length === 0) candidates = collectDiatonicChords(key, kind, wideRange);
+  }
   if (candidates.length === 0) {
     candidates = [{ degree: 0, notes: chordFor(key, 0, 4, kind) }];
   }
 
   let chosen = pick(candidates);
   if (previous && candidates.length > 1) {
-    const fresh = candidates.filter(
-      (item) =>
-        !(item.degree === previous.degree && item.notes[0].display === previous.notes[0].display),
-    );
+    const previousKey = chordCandidateKey(previous.notes);
+    const fresh = candidates.filter((item) => chordCandidateKey(item.notes) !== previousKey);
     if (fresh.length > 0) chosen = pick(fresh);
   }
 
   const { degree, notes } = chosen;
+  const isNonDiatonic = degree < 0;
   const degreeQualities =
     kind === 'seventh'
       ? key.mode === 'minor'
@@ -774,11 +1001,14 @@ function generateChordQuestion(
         ? DEGREE_QUALITY_MINOR
         : DEGREE_QUALITY;
   const romanNumerals = key.mode === 'minor' ? ROMAN_NUMERALS_MINOR : ROMAN_NUMERALS;
-  const quality = degreeQualities[degree];
+  const quality = chosen.quality ?? degreeQualities[degree];
   const root = notes[0];
-  const qualityType = CHORD_TYPES.find((type) => type.id === quality);
-  const chordSymbol = `${root.name}${qualityType?.symbol ?? ''}`;
-  const names = notes.map((note) => note.name).join('–');
+  const german = settings.germanNoteNames;
+  const style = settings.chordSymbolStyle ?? DEFAULT_CHORD_SYMBOL_STYLE;
+  const rootDisplay = displayNoteName(root.name, german);
+  const chordSymbol = `${rootDisplay}${formatChordSuffix(quality, style)}`;
+  const names = notes.map((note) => displayNoteName(note.name, german)).join('–');
+  const keyLabel = displayKeyName(key.name, german);
   const clefName = CLEFS[clef].name.toLowerCase();
   const kindOptions = CHORD_TYPES.filter((type) => type.kind === kind);
 
@@ -790,20 +1020,24 @@ function generateChordQuestion(
     notes,
     kind,
     degree,
+    nonDiatonic: isNonDiatonic,
     correctId: quality,
     options: shuffle(kindOptions).map((type) => ({
       id: type.id,
-      label: `${root.name}${type.symbol}`,
+      label: `${rootDisplay}${formatChordSuffix(type.id, style)}`,
     })),
-    feedbackText: `${names} make the chord ${chordSymbol}: chord ${
-      romanNumerals[degree]
-    } in ${key.name}.`,
-    metaLine: `${key.name} · ${CLEFS[clef].name} clef`,
+    feedbackText: isNonDiatonic
+      ? `${names} make the chord ${chordSymbol}: a non-diatonic chord in ${keyLabel}.`
+      : `${names} make the chord ${chordSymbol}: chord ${
+          romanNumerals[degree]
+        } in ${keyLabel}.`,
+    metaLine: `${keyLabel} · ${CLEFS[clef].name} clef`,
     directionLabel: 'Chord',
     staffHint: 'Read the chord',
     staffAria: `Music staff with a ${
       kind === 'seventh' ? 'four-note' : 'three-note'
-    } chord in ${clefName} clef, key of ${key.name}.`,
+    } chord in ${clefName} clef, key of ${keyLabel}.`,
+    germanNoteNames: german,
   };
 }
 
@@ -993,13 +1227,16 @@ function generateKeySignatureQuestion(
     if (fresh.length > 0) key = pick(fresh);
   }
 
+  const german = settings.germanNoteNames;
   // Every key of the chosen mode is a possible answer, in circle-of-fifths order.
   const options: Choice[] = pool.map((item) => ({
     id: item.id,
-    label: item.name,
+    label: displayKeyName(item.name, german),
   }));
 
-  const signature = key.signature.charAt(0).toLowerCase() + key.signature.slice(1);
+  const keyLabel = displayKeyName(key.name, german);
+  const signatureText = displayKeySignature(key, german);
+  const signature = signatureText.charAt(0).toLowerCase() + signatureText.slice(1);
 
   return {
     id,
@@ -1008,11 +1245,47 @@ function generateKeySignatureQuestion(
     key,
     correctId: key.id,
     options,
-    feedbackText: `The key signature has ${signature}: ${key.name}.`,
+    feedbackText: `The key signature has ${signature}: ${keyLabel}.`,
     metaLine: `Treble clef · ${mode === 'minor' ? 'Minor key' : 'Major key'}`,
     directionLabel: 'Key signature',
     staffHint: 'Read the key signature',
-    staffAria: `Music staff with the key signature of ${key.name} in treble clef.`,
+    staffAria: `Music staff with the key signature of ${keyLabel} in treble clef.`,
+    germanNoteNames: german,
+  };
+}
+
+function generateGuitarVoicingQuestion(
+  settings: Settings,
+  previous: GuitarVoicingQuestion | null,
+  id: number,
+): GuitarVoicingQuestion {
+  const complexity = settings.guitarComplexity;
+  const german = settings.germanNoteNames;
+  const style = settings.chordSymbolStyle ?? DEFAULT_CHORD_SYMBOL_STYLE;
+  const picked = pickGuitarQuestion(
+    complexity,
+    previous?.chordSymbol ?? null,
+    style,
+    german,
+  );
+  return {
+    id,
+    category: 'guitar-voicings',
+    clef: 'treble',
+    key: getKey('C'),
+    // Keep the key in the standard spelling so weak spots survive style changes.
+    correctId: `${picked.root.name}${picked.chord.symbol}`,
+    options: [],
+    feedbackText: `A playable voicing for ${picked.chordSymbol}.`,
+    metaLine: `${GUITAR_COMPLEXITY_LABELS[complexity]} · Standard tuning`,
+    directionLabel: 'Guitar voicing',
+    staffHint: 'Build the chord on the guitar',
+    staffAria: `Guitar voicing question: build ${picked.chordSymbol} on the fretboard.`,
+    root: picked.root,
+    chord: picked.chord,
+    chordSymbol: picked.chordSymbol,
+    complexity,
+    germanNoteNames: german,
   };
 }
 
@@ -1025,6 +1298,8 @@ export function generateQuestion(settings: Settings, previous?: Question | null)
       return generateNoteQuestion(settings, prev as NoteQuestion | null, id);
     case 'chords':
       return generateChordQuestion(settings, prev as ChordQuestion | null, id);
+    case 'guitar-voicings':
+      return generateGuitarVoicingQuestion(settings, prev as GuitarVoicingQuestion | null, id);
     case 'rhythm':
       return generateRhythmQuestion(settings, prev as RhythmQuestion | null, id);
     case 'key-signatures':
@@ -1035,19 +1310,41 @@ export function generateQuestion(settings: Settings, previous?: Question | null)
 }
 
 // Readable name for a missed answer id, for the weak spots list.
-export function weakSpotLabel(category: CategoryId, id: string): string {
+export function weakSpotLabel(
+  category: CategoryId,
+  id: string,
+  style: ChordSymbolStyle = DEFAULT_CHORD_SYMBOL_STYLE,
+  germanNoteNames = false,
+): string {
   switch (category) {
     case 'intervals': {
       const interval = INTERVALS[id as IntervalId];
       return interval ? `${interval.short} · ${interval.name}` : id;
     }
+    case 'note-reading':
+      return displayNoteName(id, germanNoteNames);
     case 'chords': {
       const chord = CHORD_TYPES.find((type) => type.id === id);
-      return chord ? chord.symbol || 'maj' : id;
+      return chord ? formatChordSuffix(chord.id, style) || 'maj' : id;
+    }
+    case 'guitar-voicings': {
+      const roots = [...GUITAR_ROOTS].sort((a, b) => b.name.length - a.name.length);
+      const root = roots.find((item) => id.startsWith(item.name));
+      if (root) {
+        const suffix = id.slice(root.name.length);
+        const chord = GUITAR_CHORD_DEFS.find((item) => item.symbol === suffix);
+        if (chord) {
+          return `${displayNoteName(root.name, germanNoteNames)}${formatChordSuffix(
+            chord.id as ChordSuffixId,
+            style,
+          )}`;
+        }
+      }
+      return id;
     }
     case 'key-signatures': {
       const key = ALL_KEYS.find((item) => item.id === id);
-      return key ? key.name : id;
+      return key ? displayKeyName(key.name, germanNoteNames) : id;
     }
     default:
       return id;

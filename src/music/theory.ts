@@ -5,9 +5,37 @@ export type KeyMode = 'fixed' | 'random';
 export type KeyFlavor = 'major' | 'minor' | 'both';
 export type NoteInputMode = 'buttons' | 'piano' | 'fretboard' | 'midi' | 'audio';
 export type ChordSet = 'triads' | 'mixed' | 'sevenths';
+export type ChordPool = 'diatonic' | 'both' | 'non-diatonic';
+export type ChordSymbolStyle = {
+  major: 'none' | 'maj' | 'M';
+  minor: 'm' | 'min' | '−';
+  major7: 'maj7' | 'M7' | 'Δ7';
+  minor7: 'm7' | 'min7' | '−7';
+  diminished: 'dim' | '°';
+  augmented: 'aug' | '+';
+  halfdim7: 'm7♭5' | 'ø7';
+  dim7: 'dim7' | '°7';
+};
+export const DEFAULT_CHORD_SYMBOL_STYLE: ChordSymbolStyle = {
+  major: 'none',
+  minor: 'm',
+  major7: 'maj7',
+  minor7: 'm7',
+  diminished: 'dim',
+  augmented: 'aug',
+  halfdim7: 'm7♭5',
+  dim7: 'dim7',
+};
 export type Direction = 'up' | 'down' | 'mixed' | 'together';
 export type AnswerDirection = 'up' | 'down' | 'together';
-export type CategoryId = 'intervals' | 'note-reading' | 'chords' | 'rhythm' | 'key-signatures';
+export type CategoryId =
+  | 'intervals'
+  | 'note-reading'
+  | 'chords'
+  | 'guitar-voicings'
+  | 'rhythm'
+  | 'key-signatures';
+export type GuitarComplexity = 'triads' | 'sevenths' | 'extensions';
 export type RhythmLevel = 1 | 2 | 3 | 4;
 // 'auto' uses the meters of the chosen level. A number fixes the time signature.
 export type RhythmMeter = 'auto' | 2 | 3 | 4;
@@ -40,6 +68,14 @@ export interface Settings {
   noteAccidentals: boolean;
   // Which chord kinds the Chords exercise uses: triads, seventh chords, or both.
   chordSet: ChordSet;
+  // Whether Chords uses chords from the key, chords outside the key, or both.
+  chordPool: ChordPool;
+  // How chord types are written in symbols, used across all modes.
+  chordSymbolStyle: ChordSymbolStyle;
+  // German note names: B natural is H and B♭ is B.
+  germanNoteNames: boolean;
+  // How complex the chord symbols are in Guitar voicings.
+  guitarComplexity: GuitarComplexity;
   noteInput: NoteInputMode;
   // When on, piano and fretboard answers must match the note's octave.
   noteOctave: boolean;
@@ -261,6 +297,10 @@ export const DEFAULT_SETTINGS: Settings = {
   maxLedgerLines: 2,
   noteAccidentals: true,
   chordSet: 'mixed',
+  chordPool: 'diatonic',
+  chordSymbolStyle: { ...DEFAULT_CHORD_SYMBOL_STYLE },
+  germanNoteNames: false,
+  guitarComplexity: 'triads',
   noteInput: 'buttons',
   noteOctave: false,
   pianoNoteNames: true,
@@ -283,6 +323,35 @@ export function accidentalSymbol(accidental: number): string {
   if (accidental === 2) return '𝄪';
   if (accidental === -2) return '𝄫';
   return '';
+}
+
+// Show a note name in the chosen naming system. With German names, B natural
+// is H and B♭ is B.
+export function displayNoteName(name: string, germanNoteNames: boolean): string {
+  if (!germanNoteNames || name.length === 0) return name;
+  const letter = name[0].toUpperCase();
+  if (letter !== 'B') return name;
+  const accidental = name.slice(1);
+  if (accidental === '') return 'H';
+  if (accidental === '♭') return 'B';
+  return `H${accidental}`;
+}
+
+// Key names look like "B major" or "B♭ minor". Localize only the tonic.
+export function displayKeyName(name: string, germanNoteNames: boolean): string {
+  if (!germanNoteNames) return name;
+  const space = name.indexOf(' ');
+  if (space === -1) return displayNoteName(name, true);
+  return `${displayNoteName(name.slice(0, space), true)}${name.slice(space)}`;
+}
+
+export function displayKeySignature(key: KeyDef, germanNoteNames: boolean): string {
+  if (!germanNoteNames) return key.signature;
+  const altered = key.degrees.filter((item) => item.accidental !== 0);
+  if (altered.length === 0) return 'No sharps or flats';
+  return `${altered.length} ${altered[0].accidental > 0 ? 'sharp' : 'flat'}${altered.length === 1 ? '' : 's'} (${altered
+    .map((item) => displayNoteName(`${item.letter}${accidentalSymbol(item.accidental)}`, true))
+    .join(', ')})`;
 }
 
 export function accidentalToVex(accidental: number): string {

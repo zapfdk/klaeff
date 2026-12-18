@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { NoteQuestion } from '../music/exercises';
+import { displayNoteName } from '../music/theory';
 import {
   connectMidi,
   getMidiDevices,
@@ -38,7 +39,8 @@ function answerFromMidi(
   const pc = ((midi % 12) + 12) % 12;
   const option = optionForPitchClass(question, pc);
   const octave = Math.floor(midi / 12) - 1;
-  const display = `${option?.label ?? SHARP_NAMES[pc]}${octave}`;
+  const fallback = displayNoteName(SHARP_NAMES[pc], question.germanNoteNames ?? false);
+  const display = `${option?.label ?? fallback}${octave}`;
   if (!option) return { answerId: null, display };
   return {
     answerId: octaveRequired ? display : option.id,

@@ -110,6 +110,8 @@ export function Staff({ question }: { question: Question }) {
       return;
     }
 
+    if (question.category === 'guitar-voicings') return;
+
     stave.addClef(question.clef).addKeySignature(question.key.vex);
     stave.setContext(context).draw();
 

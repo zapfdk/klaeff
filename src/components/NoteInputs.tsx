@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, type CSSProperties } from 'react';
 import type { NoteQuestion } from '../music/exercises';
-import { GUITAR_STRINGS, ledgerRange } from '../music/theory';
+import { GUITAR_STRINGS, displayNoteName, ledgerRange } from '../music/theory';
 import type { AnswerStatus } from './ExerciseCard';
 
 interface NoteInputProps {
@@ -41,8 +41,13 @@ function stateClass(
   return 'is-dimmed';
 }
 
-function midiDisplay(option: { label: string } | null, pc: number, midi: number): string {
-  const label = option?.label ?? SHARP_NAMES[pc];
+function midiDisplay(
+  option: { label: string } | null,
+  pc: number,
+  midi: number,
+  germanNoteNames: boolean,
+): string {
+  const label = option?.label ?? displayNoteName(SHARP_NAMES[pc], germanNoteNames);
   return `${label}${Math.floor(midi / 12) - 1}`;
 }
 
@@ -90,13 +95,14 @@ export function PianoInput({
     if (el) el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
   }, [octaveRequired, question.id, question.clef]);
 
+  const german = question.germanNoteNames ?? false;
   if (!octaveRequired) {
     return (
       <div className="piano-input" role="group" aria-label="Piano keyboard">
         <div className="piano">
           {WHITE_KEYS.map((key) => {
             const option = optionForPitchClass(question, key.pc);
-            const label = option?.label ?? key.letter;
+            const label = option?.label ?? displayNoteName(key.letter, german);
             const cls = stateClass(option?.id ?? null, question.correctId, selected, status);
             return (
               <button
@@ -115,7 +121,7 @@ export function PianoInput({
 
           {BLACK_KEYS.map((key) => {
             const option = optionForPitchClass(question, key.pc);
-            const label = option?.label ?? SHARP_NAMES[key.pc];
+            const label = option?.label ?? displayNoteName(SHARP_NAMES[key.pc], german);
             const cls = stateClass(option?.id ?? null, question.correctId, selected, status);
             return (
               <button
@@ -148,7 +154,7 @@ export function PianoInput({
     const pc = ((midi % 12) + 12) % 12;
     if (!NATURAL_WHITE_PCS.includes(pc)) continue;
     const option = optionForPitchClass(question, pc);
-    const display = midiDisplay(option, pc, midi);
+    const display = midiDisplay(option, pc, midi, german);
     whites.push({ midi, pc, answerId: option ? display : null, display });
   }
 
@@ -164,7 +170,7 @@ export function PianoInput({
     if (midi > range.high) return;
     const pc = midi % 12;
     const option = optionForPitchClass(question, pc);
-    const display = midiDisplay(option, pc, midi);
+    const display = midiDisplay(option, pc, midi, german);
     blacks.push({ midi, boundary: index + 1, answerId: option ? display : null, display });
   });
 
@@ -245,6 +251,7 @@ export function FretboardInput({
   onFretEndChange,
 }: FretboardInputProps) {
   const locked = status !== 'idle';
+  const german = question.germanNoteNames ?? false;
   const start = Math.max(0, Math.min(11, fretStart));
   const end = Math.max(start + 1, Math.min(12, fretEnd));
   const frets = Array.from({ length: end - start + 1 }, (_, index) => start + index);
@@ -322,7 +329,7 @@ export function FretboardInput({
           <div className="fretboard-body">
             <div className="fret-string-labels" aria-hidden="true">
               {GUITAR_STRINGS.map((string, stringIndex) => (
-                <span key={stringIndex}>{string.name}</span>
+                <span key={stringIndex}>{displayNoteName(string.name, german)}</span>
               ))}
             </div>
 
@@ -392,7 +399,8 @@ export function FretboardInput({
                       const pc = ((writtenMidi % 12) + 12) % 12;
                       const option = optionForPitchClass(question, pc);
                       const writtenOctave = Math.floor(writtenMidi / 12) - 1;
-                      const label = option?.label ?? SHARP_NAMES[pc];
+                      const label =
+                        option?.label ?? displayNoteName(SHARP_NAMES[pc], german);
                       const display = `${label}${writtenOctave}`;
                       const answerId = option ? (octaveRequired ? display : option.id) : null;
                       const cls = stateClass(answerId, correctId, selected, status);
@@ -403,7 +411,7 @@ export function FretboardInput({
                           className={`fret-cell ${fret === 0 ? 'is-open' : ''} ${cls}`}
                           disabled={!answerId || locked}
                           onClick={() => answerId && onAnswer(answerId)}
-                          aria-label={`String ${string.name}, ${
+                          aria-label={`String ${displayNoteName(string.name, german)}, ${
                             fret === 0 ? 'open string' : `fret ${fret}`
                           }: ${octaveRequired ? display : label}`}
                         >
