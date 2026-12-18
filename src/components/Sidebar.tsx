@@ -1,5 +1,6 @@
 import {
   AudioLines,
+  CalendarClock,
   Eye,
   KeyRound,
   Layers,
@@ -12,7 +13,9 @@ import type { CategoryId } from '../music/theory';
 
 interface SidebarProps {
   activeCategory: CategoryId;
+  scheduleActive: boolean;
   onCategoryChange: (category: CategoryId) => void;
+  onScheduleClick: () => void;
 }
 
 const CATEGORY_ICONS: Record<CategoryId, LucideIcon> = {
@@ -23,7 +26,12 @@ const CATEGORY_ICONS: Record<CategoryId, LucideIcon> = {
   'key-signatures': KeyRound,
 };
 
-export function Sidebar({ activeCategory, onCategoryChange }: SidebarProps) {
+export function Sidebar({
+  activeCategory,
+  scheduleActive,
+  onCategoryChange,
+  onScheduleClick,
+}: SidebarProps) {
   const tip = categoryInfo(activeCategory).tip;
 
   return (
@@ -54,7 +62,7 @@ export function Sidebar({ activeCategory, onCategoryChange }: SidebarProps) {
         <p className="nav-label">Training</p>
         {CATEGORIES.map((category) => {
           const Icon = CATEGORY_ICONS[category.id];
-          const active = category.id === activeCategory;
+          const active = !scheduleActive && category.id === activeCategory;
           return (
             <button
               key={category.id}
@@ -68,6 +76,19 @@ export function Sidebar({ activeCategory, onCategoryChange }: SidebarProps) {
             </button>
           );
         })}
+      </nav>
+
+      <nav className="nav" aria-label="Training schedule">
+        <p className="nav-label">Plan</p>
+        <button
+          type="button"
+          className={`nav-item ${scheduleActive ? 'is-active' : ''}`}
+          aria-current={scheduleActive ? 'page' : undefined}
+          onClick={onScheduleClick}
+        >
+          <CalendarClock size={18} aria-hidden="true" />
+          <span>Schedule</span>
+        </button>
       </nav>
 
       <div className="sidebar-spacer" />

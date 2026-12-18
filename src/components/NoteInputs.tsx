@@ -67,6 +67,7 @@ const BLACK_KEYS = [
 
 interface PianoInputProps extends NoteInputProps {
   octaveRequired?: boolean;
+  showNoteNames?: boolean;
   maxLedgerLines?: number;
 }
 
@@ -76,6 +77,7 @@ export function PianoInput({
   status,
   onAnswer,
   octaveRequired = false,
+  showNoteNames = true,
   maxLedgerLines = 2,
 }: PianoInputProps) {
   const locked = status !== 'idle';
@@ -104,9 +106,9 @@ export function PianoInput({
                 disabled={!option || locked}
                 onClick={() => option && onAnswer(option.id)}
                 aria-label={`${label} piano key`}
-                title={label}
+                title={showNoteNames ? label : undefined}
               >
-                <span>{label}</span>
+                {showNoteNames && <span>{label}</span>}
               </button>
             );
           })}
@@ -124,9 +126,9 @@ export function PianoInput({
                 disabled={!option || locked}
                 onClick={() => option && onAnswer(option.id)}
                 aria-label={`${label} piano key`}
-                title={label}
+                title={showNoteNames ? label : undefined}
               >
-                <span>{label}</span>
+                {showNoteNames && <span>{label}</span>}
               </button>
             );
           })}
@@ -183,9 +185,9 @@ export function PianoInput({
                 disabled={!key.answerId || locked}
                 onClick={() => key.answerId && onAnswer(key.answerId)}
                 aria-label={`${key.display} piano key`}
-                title={key.display}
+                title={showNoteNames ? key.display : undefined}
               >
-                <span>{key.display}</span>
+                {showNoteNames && <span>{key.display}</span>}
               </button>
             );
           })}
@@ -204,9 +206,9 @@ export function PianoInput({
                 disabled={!key.answerId || locked}
                 onClick={() => key.answerId && onAnswer(key.answerId)}
                 aria-label={`${key.display} piano key`}
-                title={key.display}
+                title={showNoteNames ? key.display : undefined}
               >
-                <span>{key.display}</span>
+                {showNoteNames && <span>{key.display}</span>}
               </button>
             );
           })}
@@ -223,6 +225,7 @@ const FIRST_FRET_OPTIONS = Array.from({ length: 12 }, (_, index) => index);
 
 interface FretboardInputProps extends NoteInputProps {
   octaveRequired?: boolean;
+  showNoteNames?: boolean;
   fretStart?: number;
   fretEnd?: number;
   onFretStartChange?: (fret: number) => void;
@@ -235,6 +238,7 @@ export function FretboardInput({
   status,
   onAnswer,
   octaveRequired = false,
+  showNoteNames = false,
   fretStart = 0,
   fretEnd = 5,
   onFretStartChange,
@@ -403,7 +407,14 @@ export function FretboardInput({
                             fret === 0 ? 'open string' : `fret ${fret}`
                           }: ${octaveRequired ? display : label}`}
                         >
-                          {fret === 0 && <span className="fret-open-mark" aria-hidden="true" />}
+                          {fret === 0 && !showNoteNames && (
+                            <span className="fret-open-mark" aria-hidden="true" />
+                          )}
+                          {showNoteNames && (
+                            <span className="fret-note-name">
+                              {octaveRequired ? display : label}
+                            </span>
+                          )}
                         </button>
                       );
                     })}

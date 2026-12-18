@@ -1379,6 +1379,9 @@ kbd {
 }
 
 .fret-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   height: 32px;
   padding: 0;
   background: transparent;
@@ -1386,6 +1389,24 @@ kbd {
   border-radius: 4px;
   cursor: pointer;
   transition: background 0.15s ease;
+}
+
+.fret-note-name {
+  color: rgba(255, 246, 232, 0.94);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+
+.fret-cell.is-disabled .fret-note-name {
+  opacity: 0.32;
+}
+
+.fret-cell.is-dimmed .fret-note-name {
+  opacity: 0.55;
 }
 
 .fret-cell:disabled {
@@ -2713,6 +2734,559 @@ kbd {
 
   .interval-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Training schedule */
+
+.schedule-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 1020px;
+}
+
+.schedule-card {
+  padding: 20px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(27, 42, 36, 0.04);
+}
+
+.schedule-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--ink-2);
+}
+
+.schedule-card-head h2 {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.schedule-eyebrow {
+  margin: 0;
+  color: var(--accent-dark);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.schedule-help {
+  margin: 0 0 14px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.schedule-footnote {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.schedule-top-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 220px);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.schedule-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.schedule-field input,
+.schedule-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.schedule-field input:disabled {
+  opacity: 0.5;
+}
+
+.schedule-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.schedule-mode {
+  padding: 12px 14px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.schedule-mode.is-on {
+  background: #fff;
+  border-color: rgba(231, 111, 81, 0.45);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.schedule-mode-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.schedule-mode-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.schedule-mode-toggle input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+}
+
+.schedule-mode-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.schedule-mode-name strong {
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.schedule-mode-name small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schedule-minutes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.schedule-minutes input {
+  width: 62px;
+  padding: 6px 7px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.schedule-mode-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 12px;
+  align-items: end;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.schedule-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.schedule-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+
+.schedule-start-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.schedule-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 18px;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.schedule-start:hover:not(:disabled) {
+  background: var(--ink-2);
+}
+
+.schedule-start:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.schedule-start-note {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 12px;
+}
+
+.template-card {
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.template-card.is-active {
+  background: #fff;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.template-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.template-level {
+  display: inline-flex;
+  padding: 3px 8px;
+  color: var(--accent-dark);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: var(--accent-soft);
+  border-radius: 999px;
+}
+
+.template-duration {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.template-card h3 {
+  margin: 0 0 2px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.template-focus {
+  margin: 0 0 6px;
+  color: var(--accent-dark);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.template-description {
+  flex: 1;
+  margin: 0 0 10px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.template-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.template-modes li {
+  padding: 3px 7px;
+  color: var(--ink-2);
+  font-size: 10px;
+  font-weight: 600;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.template-use {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 12px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.template-use:hover,
+.template-use.is-active {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.reminder-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.reminder-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.reminder-toggle-dot {
+  width: 9px;
+  height: 9px;
+  background: var(--line-strong);
+  border-radius: 50%;
+}
+
+.reminder-toggle.is-on {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.reminder-toggle.is-on .reminder-toggle-dot {
+  background: var(--accent);
+}
+
+.reminder-time {
+  width: 130px;
+}
+
+.session-summary-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px;
+}
+
+.session-summary-stats div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.session-summary-stats span {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.session-summary-stats strong {
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 700;
+}
+
+/* Session timer bar above the exercise */
+
+.session-bar {
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  color: #f7f2e8;
+  background: linear-gradient(135deg, #1b2a24, #263c33);
+  border-radius: 18px;
+  box-shadow: 0 6px 18px rgba(27, 42, 36, 0.16);
+}
+
+.session-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.session-bar-mode {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  min-width: 0;
+}
+
+.session-bar-kicker {
+  flex-basis: 100%;
+  color: rgba(247, 242, 232, 0.62);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.session-bar-mode strong {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.session-bar-slot {
+  color: rgba(247, 242, 232, 0.72);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.session-bar-total {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.session-bar-total span {
+  color: rgba(247, 242, 232, 0.62);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.session-bar-total strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.session-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.session-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  color: #f7f2e8;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(247, 242, 232, 0.12);
+  border: 1px solid rgba(247, 242, 232, 0.22);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.session-bar-btn:hover {
+  background: rgba(247, 242, 232, 0.22);
+}
+
+.session-bar-btn.is-end {
+  color: #ffe3db;
+  border-color: rgba(231, 111, 81, 0.6);
+}
+
+.session-bar-progress {
+  height: 4px;
+  margin-top: 10px;
+  overflow: hidden;
+  background: rgba(247, 242, 232, 0.16);
+  border-radius: 999px;
+}
+
+.session-bar-progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.5s linear;
+}
+
+.session-bar-meta {
+  margin: 7px 0 0;
+  color: rgba(247, 242, 232, 0.66);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+@media (max-width: 720px) {
+  .schedule-card {
+    padding: 14px;
+  }
+
+  .schedule-top-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .schedule-mode-options {
+    grid-template-columns: 1fr;
+  }
+
+  .template-grid {
+    grid-template-columns: 1fr;
   }
 }
 

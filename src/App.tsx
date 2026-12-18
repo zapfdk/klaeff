@@ -3,6 +3,8 @@ import {
   ChevronRight,
   Download,
   Flame,
+  Pause,
+  Play,
   RotateCcw,
   Target,
   Trophy,
@@ -10,6 +12,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { ExerciseCard, preferredPlayMode, type AnswerStatus } from './components/ExerciseCard';
+import { SchedulePage, type SessionSummary } from './components/SchedulePage';
 import { SettingsPanel } from './components/SettingsPanel';
 import { Sidebar } from './components/Sidebar';
 import { playQuestion, preloadPiano, resumeAudio, setVolume, type PlayMode } from './music/audio';
@@ -52,8 +55,28 @@ import {
   type RhythmMeter,
   type Settings,
 } from './music/theory';
+import {
+  applyModeOptions,
+  defaultSchedule,
+  sanitizeSchedule,
+  templateToSchedule,
+  type ScheduleTemplate,
+  type TrainingSchedule,
+} from './music/schedule';
+import {
+  formatReminderTime,
+  getReminderLastDate,
+  isReminderDue,
+  nextReminderAt,
+  notificationPermission,
+  requestReminderPermission,
+  setReminderLastDate,
+  showReminderNotification,
+  syncReminder,
+} from './music/reminder';
 
 const SETTINGS_KEY = 'clef-settings-v1';
+const SCHEDULE_KEY = 'clef-schedule-v1';
 const PROGRESS_KEY = 'clef-progress-v1';
 const VOLUME_KEY = 'clef-volume-v1';
 const UPDATE_FLAG_KEY = 'klaeff-updated';
@@ -123,6 +146,35 @@ interface LastResult {
   correct: boolean;
   chosen: string;
   answer: string;
+}
+
+interface ActiveSession {
+  runId: number;
+  schedule: TrainingSchedule;
+  modeIndex: number;
+  sessionRemaining: number;
+  slotRemaining: number;
+  paused: boolean;
+  finished: boolean;
+  endedEarly: boolean;
+  answered: number;
+  correct: number;
+}
+
+function formatClock(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const minutes = Math.floor(safe / 60);
+  return `${minutes}:${String(safe % 60).padStart(2, '0')}`;
+}
+
+function loadSchedule(): TrainingSchedule {
+  try {
+    const raw = window.localStorage.getItem(SCHEDULE_KEY);
+    if (!raw) return defaultSchedule();
+    return sanitizeSchedule(JSON.parse(raw)) ?? defaultSchedule();
+  } catch {
+    return defaultSchedule();
+  }
 }
 
 function choiceLabel(question: Question, choiceId: string): string {
@@ -235,6 +287,14 @@ function loadSettings(): Settings {
           : DEFAULT_SETTINGS.noteInput,
       noteOctave:
         typeof parsed.noteOctave === 'boolean' ? parsed.noteOctave : DEFAULT_SETTINGS.noteOctave,
+      pianoNoteNames:
+        typeof parsed.pianoNoteNames === 'boolean'
+          ? parsed.pianoNoteNames
+          : DEFAULT_SETTINGS.pianoNoteNames,
+      fretboardNoteNames:
+        typeof parsed.fretboardNoteNames === 'boolean'
+          ? parsed.fretboardNoteNames
+          : DEFAULT_SETTINGS.fretboardNoteNames,
       chordSet,
       fretboardStart,
       fretboardEnd,
@@ -244,6 +304,14 @@ function loadSettings(): Settings {
       rhythmMeter,
       rhythmClick,
       rhythmSwing,
+      dailyReminder:
+        typeof parsed.dailyReminder === 'boolean'
+          ? parsed.dailyReminder
+          : DEFAULT_SETTINGS.dailyReminder,
+      reminderTime:
+        typeof parsed.reminderTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(parsed.reminderTime)
+          ? parsed.reminderTime
+          : DEFAULT_SETTINGS.reminderTime,
     };
   } catch {
     return freshDefaultSettings();
@@ -263,6 +331,13 @@ export default function App() {
   const [poolNotice, setPoolNotice] = useState<{ id: number; message: string } | null>(null);
   const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
   const [lastResult, setLastResult] = useState<LastResult | null>(null);
+  const [view, setView] = useState<'practice' | 'schedule'>('practice');
+  const [schedule, setSchedule] = useState<TrainingSchedule>(() => loadSchedule());
+  const [session, setSession] = useState<ActiveSession | null>(null);
+  const [sessionSummary, setSessionSummary] = useState<SessionSummary | null>(null);
+  const [reminderPermission, setReminderPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => notificationPermission());
 
   const answerLock = useRef(false);
   const lastAutoPlayedQuestion = useRef<number | null>(null);
@@ -279,6 +354,102 @@ export default function App() {
       // Storage can be unavailable in private browsing. The app still works.
     }
   }, [settings]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SCHEDULE_KEY, JSON.stringify(schedule));
+    } catch {
+      // Storage can be unavailable.
+    }
+  }, [schedule]);
+
+  // Keep the service worker and the page reminder timer in step with settings.
+  useEffect(() => {
+    void syncReminder(settings.dailyReminder, settings.reminderTime);
+    if (!settings.dailyReminder) return;
+    let stopped = false;
+    let timer: number | undefined;
+    const arm = () => {
+      if (stopped) return;
+      const now = new Date();
+      if (isReminderDue(settings.reminderTime, getReminderLastDate(), now)) {
+        void showReminderNotification().then((shown) => {
+          if (shown) setReminderLastDate(now);
+        });
+      }
+      const next = nextReminderAt(settings.reminderTime, new Date());
+      const delay = Math.min(30_000, Math.max(1000, next.getTime() - Date.now()));
+      timer = window.setTimeout(arm, delay);
+    };
+    arm();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [settings.dailyReminder, settings.reminderTime]);
+
+  // Session clock: counts down the session and each mode slot.
+  useEffect(() => {
+    if (!session || session.finished || session.paused) return;
+    const timer = window.setInterval(() => {
+      setSession((prev) => {
+        if (!prev || prev.finished || prev.paused) return prev;
+        const sessionRemaining = prev.sessionRemaining - 1;
+        if (sessionRemaining <= 0) {
+          return { ...prev, sessionRemaining: 0, slotRemaining: 0, finished: true, endedEarly: false };
+        }
+        const slotRemaining = prev.slotRemaining - 1;
+        if (slotRemaining <= 0) {
+          const nextIndex = (prev.modeIndex + 1) % prev.schedule.modes.length;
+          return {
+            ...prev,
+            sessionRemaining,
+            modeIndex: nextIndex,
+            slotRemaining: prev.schedule.modes[nextIndex].minutes * 60,
+          };
+        }
+        return { ...prev, sessionRemaining, slotRemaining };
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [session?.runId, session?.paused, session?.finished]);
+
+  // Put the current session mode into practice whenever a slot starts.
+  useEffect(() => {
+    if (!session || session.finished) return;
+    const mode = session.schedule.modes[session.modeIndex];
+    if (!mode) return;
+    const nextSettings = applyModeOptions(settings, mode.category, mode.options);
+    if (nextSettings.category !== 'note-reading' || nextSettings.noteInput !== 'audio') {
+      stopMicrophone();
+    }
+    setSettings(nextSettings);
+    setPoolNotice(null);
+    setLastResult(null);
+    answerLock.current = false;
+    clearPrefixTimer();
+    setTypedPrefix(null);
+    setSelected(null);
+    setStatus('idle');
+    const missed = progress[nextSettings.category]?.missed ?? [];
+    setQuestion(generateQuestionFocused(nextSettings, question, missed));
+  }, [session?.runId, session?.modeIndex]);
+
+  // Leave the practice view and show the summary when a session ends.
+  useEffect(() => {
+    if (!session?.finished) return;
+    const endedEarly = session.endedEarly;
+    setSessionSummary({
+      scheduleName: session.schedule.name,
+      answered: session.answered,
+      correct: session.correct,
+      endedEarly,
+    });
+    stopMicrophone();
+    setSession(null);
+    setView('schedule');
+    setToast({ id: Date.now(), message: endedEarly ? 'Session ended.' : 'Session complete.' });
+  }, [session?.finished, session?.runId]);
 
   useEffect(() => {
     try {
@@ -419,6 +590,15 @@ export default function App() {
 
   function recordResult(correct: boolean, correctId: string) {
     const category = question.category;
+    setSession((current) =>
+      current && !current.finished
+        ? {
+            ...current,
+            answered: current.answered + 1,
+            correct: current.correct + (correct ? 1 : 0),
+          }
+        : current,
+    );
     setProgress((current) => {
       const entry = current[category] ?? emptyProgress();
       const nextStreak = correct ? entry.streak + 1 : 0;
@@ -504,12 +684,115 @@ export default function App() {
     playQuestion(question, mode, settings.rhythmBpm);
   }
 
+  function handleLiveRecognized(text: string) {
+    showToast(text);
+  }
+
   function handleCategoryChange(category: CategoryId) {
-    if (category === settings.category) return;
+    if (session && !session.finished) {
+      showToast('End the session before switching modes.');
+      return;
+    }
+    if (category === settings.category) {
+      setView('practice');
+      return;
+    }
     if (category !== 'note-reading') stopMicrophone();
     setPoolNotice(null);
     setLastResult(null);
+    setView('practice');
     applySettings({ category });
+  }
+
+  function handleScheduleClick() {
+    if (session && !session.finished) {
+      showToast('End the session before opening the schedule.');
+      return;
+    }
+    stopMicrophone();
+    setView('schedule');
+  }
+
+  function handleScheduleChange(next: TrainingSchedule) {
+    setSchedule(next);
+  }
+
+  function handleUseTemplate(template: ScheduleTemplate) {
+    setSchedule(templateToSchedule(template));
+    showToast(`${template.name} loaded.`);
+  }
+
+  function handleStartSession() {
+    if (session) return;
+    const modes = schedule.modes.filter((mode) => mode.minutes >= 1);
+    if (modes.length === 0) {
+      showToast('Choose at least one mode to train.');
+      return;
+    }
+    const normalized: TrainingSchedule = { ...schedule, modes };
+    setView('practice');
+    setSessionSummary(null);
+    setSession({
+      runId: Date.now(),
+      schedule: normalized,
+      modeIndex: 0,
+      sessionRemaining: Math.max(1, normalized.sessionMinutes) * 60,
+      slotRemaining: modes[0].minutes * 60,
+      paused: false,
+      finished: false,
+      endedEarly: false,
+      answered: 0,
+      correct: 0,
+    });
+  }
+
+  function handleToggleSessionPause() {
+    setSession((prev) => (prev && !prev.finished ? { ...prev, paused: !prev.paused } : prev));
+  }
+
+  function handleSkipSessionMode() {
+    setSession((prev) => {
+      if (!prev || prev.finished) return prev;
+      const nextIndex = (prev.modeIndex + 1) % prev.schedule.modes.length;
+      return {
+        ...prev,
+        modeIndex: nextIndex,
+        slotRemaining: prev.schedule.modes[nextIndex].minutes * 60,
+      };
+    });
+  }
+
+  function handleEndSession() {
+    setSession((prev) =>
+      prev && !prev.finished ? { ...prev, finished: true, endedEarly: true } : prev,
+    );
+  }
+
+  async function handleReminderToggle(enabled: boolean) {
+    if (!enabled) {
+      applySettings({ dailyReminder: false }, false);
+      setReminderPermission(notificationPermission());
+      showToast('Daily reminder off.');
+      return;
+    }
+    const permission = await requestReminderPermission();
+    setReminderPermission(permission);
+    if (permission === 'unsupported') {
+      showToast('This browser does not support notifications.');
+      return;
+    }
+    if (permission !== 'granted') {
+      showToast('Notifications are blocked. Allow them in your browser settings.');
+      return;
+    }
+    applySettings({ dailyReminder: true }, false);
+    showToast(`Daily reminder set for ${formatReminderTime(settings.reminderTime)}.`);
+  }
+
+  function handleReminderTimeChange(time: string) {
+    const formatted = formatReminderTime(time);
+    if (formatted === settings.reminderTime) return;
+    applySettings({ reminderTime: formatted }, false);
   }
 
   function handleKeyModeChange(mode: KeyMode) {
@@ -624,6 +907,14 @@ export default function App() {
   function handleNoteOctaveChange(value: boolean) {
     if (value === settings.noteOctave) return;
     applySettings({ noteOctave: value });
+  }
+
+  function handleNoteNamesChange(value: boolean) {
+    if (settings.noteInput === 'piano') {
+      if (value !== settings.pianoNoteNames) applySettings({ pianoNoteNames: value }, false);
+    } else if (settings.noteInput === 'fretboard') {
+      if (value !== settings.fretboardNoteNames) applySettings({ fretboardNoteNames: value }, false);
+    }
   }
 
   function handleFretboardStartChange(start: number) {
@@ -869,6 +1160,7 @@ export default function App() {
       ) {
         return;
       }
+      if (view !== 'practice') return;
 
       const octaveOnly =
         settings.category === 'note-reading' &&
@@ -961,17 +1253,38 @@ export default function App() {
 
   const accuracy =
     stats.answered === 0 ? null : Math.round((stats.correct / stats.answered) * 100);
+  const activeSessionMode =
+    session && !session.finished ? session.schedule.modes[session.modeIndex] : null;
+  const nextSessionMode =
+    session && !session.finished && session.schedule.modes.length > 1
+      ? session.schedule.modes[(session.modeIndex + 1) % session.schedule.modes.length]
+      : null;
+  const sessionProgress =
+    session && session.schedule.sessionMinutes > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            (1 - session.sessionRemaining / (session.schedule.sessionMinutes * 60)) * 100,
+          ),
+        )
+      : 0;
 
   return (
     <div className="app-shell">
-      <Sidebar activeCategory={settings.category} onCategoryChange={handleCategoryChange} />
+      <Sidebar
+        activeCategory={settings.category}
+        scheduleActive={view === 'schedule'}
+        onCategoryChange={handleCategoryChange}
+        onScheduleClick={handleScheduleClick}
+      />
 
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
             <span className="topbar-kicker">Sight reading</span>
             <ChevronRight size={14} aria-hidden="true" />
-            <span className="topbar-current">{meta.label}</span>
+            <span className="topbar-current">{view === 'schedule' ? 'Schedule' : meta.label}</span>
           </div>
 
           <div className="topbar-right">
@@ -1045,6 +1358,34 @@ export default function App() {
         </header>
 
         <main className="content">
+          {view === 'schedule' ? (
+            <>
+              <div className="content-intro">
+                <div>
+                  <h1>Training schedule</h1>
+                  <p className="intro-text">
+                    Plan a timed session across modes, set options for each mode, and start when
+                    you are ready. Pick a template below for a quick start.
+                  </p>
+                </div>
+              </div>
+              <SchedulePage
+                schedule={schedule}
+                sessionRunning={Boolean(session && !session.finished)}
+                summary={sessionSummary}
+                currentSettings={settings}
+                reminderEnabled={settings.dailyReminder}
+                reminderTime={settings.reminderTime}
+                reminderPermission={reminderPermission}
+                onScheduleChange={handleScheduleChange}
+                onUseTemplate={handleUseTemplate}
+                onStart={handleStartSession}
+                onReminderToggle={handleReminderToggle}
+                onReminderTimeChange={handleReminderTimeChange}
+              />
+            </>
+          ) : (
+            <>
           <div className="content-intro">
             <div>
               <h1>{meta.title}</h1>
@@ -1054,6 +1395,63 @@ export default function App() {
 
           <div className="workspace">
             <div className="workspace-main">
+              {session && !session.finished && activeSessionMode && (
+                <section className="session-bar" aria-label="Training session">
+                  <div className="session-bar-top">
+                    <div className="session-bar-mode">
+                      <span className="session-bar-kicker">
+                        Training session · {session.schedule.name}
+                      </span>
+                      <strong>{categoryInfo(activeSessionMode.category).label}</strong>
+                      <span className="session-bar-slot">
+                        {formatClock(session.slotRemaining)} in this mode
+                      </span>
+                    </div>
+                    <div className="session-bar-total">
+                      <span>Time left</span>
+                      <strong>{formatClock(session.sessionRemaining)}</strong>
+                    </div>
+                    <div className="session-bar-actions">
+                      <button
+                        type="button"
+                        className="session-bar-btn"
+                        onClick={handleToggleSessionPause}
+                      >
+                        {session.paused ? (
+                          <Play size={13} aria-hidden="true" />
+                        ) : (
+                          <Pause size={13} aria-hidden="true" />
+                        )}
+                        {session.paused ? 'Resume' : 'Pause'}
+                      </button>
+                      <button
+                        type="button"
+                        className="session-bar-btn"
+                        onClick={handleSkipSessionMode}
+                      >
+                        Skip mode
+                      </button>
+                      <button
+                        type="button"
+                        className="session-bar-btn is-end"
+                        onClick={handleEndSession}
+                      >
+                        End
+                      </button>
+                    </div>
+                  </div>
+                  <div className="session-bar-progress" aria-hidden="true">
+                    <span style={{ width: `${sessionProgress}%` }} />
+                  </div>
+                  <p className="session-bar-meta">
+                    {session.paused ? 'Paused · ' : ''}
+                    {session.answered} answered · {session.correct} correct
+                    {nextSessionMode
+                      ? ` · Next: ${categoryInfo(nextSessionMode.category).label}`
+                      : ''}
+                  </p>
+                </section>
+              )}
               <ExerciseCard
                 key={question.id}
                 question={question}
@@ -1063,8 +1461,17 @@ export default function App() {
                 noteInput={settings.noteInput}
                 onNoteInputChange={handleNoteInputChange}
                 onChordSubmit={handleChordSymbolSubmit}
+                onLiveRecognized={handleLiveRecognized}
                 octaveRequired={settings.noteOctave}
                 onOctaveChange={handleNoteOctaveChange}
+                showNoteNames={
+                  settings.noteInput === 'piano'
+                    ? settings.pianoNoteNames
+                    : settings.noteInput === 'fretboard'
+                      ? settings.fretboardNoteNames
+                      : false
+                }
+                onNoteNamesChange={handleNoteNamesChange}
                 maxLedgerLines={settings.maxLedgerLines}
                 fretboardStart={settings.fretboardStart}
                 fretboardEnd={settings.fretboardEnd}
@@ -1142,6 +1549,8 @@ export default function App() {
               onRhythmSwingChange={handleRhythmSwingChange}
             />
           </div>
+            </>
+          )}
 
           <footer className="legal-footnote">
             <p>

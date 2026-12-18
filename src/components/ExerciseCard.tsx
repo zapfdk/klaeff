@@ -38,7 +38,10 @@ interface ExerciseCardProps {
   onNoteInputChange?: (mode: NoteInputMode) => void;
   octaveRequired?: boolean;
   onOctaveChange?: (value: boolean) => void;
+  showNoteNames?: boolean;
+  onNoteNamesChange?: (value: boolean) => void;
   onChordSubmit?: (text: string) => void;
+  onLiveRecognized?: (text: string) => void;
   maxLedgerLines?: number;
   fretboardStart?: number;
   fretboardEnd?: number;
@@ -86,7 +89,10 @@ export function ExerciseCard({
   onNoteInputChange,
   octaveRequired = false,
   onOctaveChange,
+  showNoteNames = false,
+  onNoteNamesChange,
   onChordSubmit,
+  onLiveRecognized,
   maxLedgerLines = 2,
   fretboardStart = 0,
   fretboardEnd = 5,
@@ -261,6 +267,22 @@ export function ExerciseCard({
                 Exact octave
               </button>
             )}
+            {(noteInput === 'piano' || noteInput === 'fretboard') && onNoteNamesChange && (
+              <button
+                type="button"
+                className={`octave-toggle ${showNoteNames ? 'is-active' : ''}`}
+                onClick={() => onNoteNamesChange(!showNoteNames)}
+                aria-pressed={showNoteNames}
+                title={
+                  noteInput === 'piano'
+                    ? 'Show note names on the piano keys'
+                    : 'Show note names on the fretboard'
+                }
+              >
+                <span className="octave-toggle-dot" aria-hidden="true" />
+                Note names
+              </button>
+            )}
           </div>
         )}
 
@@ -271,6 +293,7 @@ export function ExerciseCard({
             status={status}
             onAnswer={onAnswer}
             octaveRequired={octaveRequired}
+            showNoteNames={showNoteNames}
             maxLedgerLines={maxLedgerLines}
           />
         ) : question.category === 'note-reading' && noteInput === 'fretboard' ? (
@@ -280,6 +303,7 @@ export function ExerciseCard({
             status={status}
             onAnswer={onAnswer}
             octaveRequired={octaveRequired}
+            showNoteNames={showNoteNames}
             fretStart={fretboardStart}
             fretEnd={fretboardEnd}
             onFretStartChange={onFretboardStartChange}
@@ -290,6 +314,7 @@ export function ExerciseCard({
             question={question}
             status={status}
             octaveRequired={octaveRequired}
+            onRecognized={onLiveRecognized}
             onAnswer={onAnswer}
           />
         ) : question.category === 'note-reading' && noteInput === 'audio' ? (
@@ -297,6 +322,7 @@ export function ExerciseCard({
             question={question}
             status={status}
             octaveRequired={octaveRequired}
+            onRecognized={onLiveRecognized}
             onAnswer={onAnswer}
           />
         ) : (

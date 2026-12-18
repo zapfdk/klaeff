@@ -24,6 +24,7 @@ interface LiveInputProps {
   question: NoteQuestion;
   status: AnswerStatus;
   octaveRequired?: boolean;
+  onRecognized?: (text: string) => void;
   onAnswer: (choiceId: string) => void;
 }
 
@@ -45,12 +46,18 @@ function answerFromMidi(
   };
 }
 
-export function MidiInput({ question, status, octaveRequired = false, onAnswer }: LiveInputProps) {
+export function MidiInput({
+  question,
+  status,
+  octaveRequired = false,
+  onRecognized,
+  onAnswer,
+}: LiveInputProps) {
   const [, setTick] = useState(0);
   const [connecting, setConnecting] = useState(false);
   const [message, setMessage] = useState('');
-  const latest = useRef({ question, status, octaveRequired, onAnswer });
-  latest.current = { question, status, octaveRequired, onAnswer };
+  const latest = useRef({ question, status, octaveRequired, onRecognized, onAnswer });
+  latest.current = { question, status, octaveRequired, onRecognized, onAnswer };
 
   useEffect(() => {
     const unsubscribeNote = subscribeMidi((midi) => {
@@ -63,9 +70,11 @@ export function MidiInput({ question, status, octaveRequired = false, onAnswer }
       );
       if (!answerId) {
         setMessage(`${display} is not an option here.`);
+        current.onRecognized?.(`Played ${display}.`);
         return;
       }
       setMessage(`Played ${display}.`);
+      current.onRecognized?.(`Played ${display}.`);
       current.onAnswer(answerId);
     });
     const unsubscribeState = subscribeMidiState(() => setTick((tick) => tick + 1));
@@ -101,7 +110,7 @@ export function MidiInput({ question, status, octaveRequired = false, onAnswer }
   }
 
   let statusText = message;
-  if (status !== 'idle') {
+  if (!statusText && status !== 'idle') {
     statusText = 'Answer given.';
   } else if (!statusText) {
     statusText = connected
@@ -138,12 +147,18 @@ export function MidiInput({ question, status, octaveRequired = false, onAnswer }
   );
 }
 
-export function AudioInput({ question, status, octaveRequired = false, onAnswer }: LiveInputProps) {
+export function AudioInput({
+  question,
+  status,
+  octaveRequired = false,
+  onRecognized,
+  onAnswer,
+}: LiveInputProps) {
   const [, setTick] = useState(0);
   const [starting, setStarting] = useState(isMicrophoneStarting());
   const [message, setMessage] = useState('');
-  const latest = useRef({ question, status, octaveRequired, onAnswer });
-  latest.current = { question, status, octaveRequired, onAnswer };
+  const latest = useRef({ question, status, octaveRequired, onRecognized, onAnswer });
+  latest.current = { question, status, octaveRequired, onRecognized, onAnswer };
 
   useEffect(() => {
     const unsubscribeNote = subscribeMicrophone((midi) => {
@@ -156,9 +171,11 @@ export function AudioInput({ question, status, octaveRequired = false, onAnswer 
       );
       if (!answerId) {
         setMessage(`${display} is not an option here.`);
+        current.onRecognized?.(`Heard ${display}.`);
         return;
       }
       setMessage(`Heard ${display}.`);
+      current.onRecognized?.(`Heard ${display}.`);
       current.onAnswer(answerId);
     });
     const unsubscribeState = subscribeMicrophoneState(() => {
@@ -203,7 +220,7 @@ export function AudioInput({ question, status, octaveRequired = false, onAnswer 
   }
 
   let statusText = message;
-  if (status !== 'idle') {
+  if (!statusText && status !== 'idle') {
     statusText = 'Answer given.';
   } else if (!statusText) {
     statusText = running

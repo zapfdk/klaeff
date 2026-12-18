@@ -43,6 +43,9 @@ export interface Settings {
   noteInput: NoteInputMode;
   // When on, piano and fretboard answers must match the note's octave.
   noteOctave: boolean;
+  // Show note names on the piano keys and on the fretboard.
+  pianoNoteNames: boolean;
+  fretboardNoteNames: boolean;
   // First and last fret shown on the guitar fretboard input.
   fretboardStart: number;
   fretboardEnd: number;
@@ -52,6 +55,9 @@ export interface Settings {
   rhythmMeter: RhythmMeter;
   rhythmClick: boolean;
   rhythmSwing: boolean;
+  // Daily practice reminder. The time is local, in 24-hour HH:MM form.
+  dailyReminder: boolean;
+  reminderTime: string;
 }
 
 export interface Note {
@@ -257,6 +263,8 @@ export const DEFAULT_SETTINGS: Settings = {
   chordSet: 'mixed',
   noteInput: 'buttons',
   noteOctave: false,
+  pianoNoteNames: true,
+  fretboardNoteNames: false,
   fretboardStart: 0,
   fretboardEnd: 5,
   autoPlay: false,
@@ -265,6 +273,8 @@ export const DEFAULT_SETTINGS: Settings = {
   rhythmMeter: 'auto',
   rhythmClick: true,
   rhythmSwing: false,
+  dailyReminder: false,
+  reminderTime: '09:00',
 };
 
 export function accidentalSymbol(accidental: number): string {

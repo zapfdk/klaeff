@@ -31,6 +31,21 @@ import {
   type Question,
   type RhythmQuestion,
 } from '../src/music/exercises';
+import {
+  SCHEDULE_TEMPLATES,
+  applyModeOptions,
+  defaultSchedule,
+  sanitizeSchedule,
+  scheduleModeMinutes,
+  templateToSchedule,
+} from '../src/music/schedule';
+import {
+  formatReminderTime,
+  isReminderDue,
+  localDateKey,
+  nextReminderAt,
+  parseReminderTime,
+} from '../src/music/reminder';
 
 function settings(patch: Partial<Settings> = {}): Settings {
   return {
@@ -556,5 +571,100 @@ describe('weak spots', () => {
     expect(weakSpotLabel('chords', 'major')).toBe('Major triad');
     expect(weakSpotLabel('chords', 'dom7')).toBe('Dominant 7th');
     expect(weakSpotLabel('key-signatures', 'Am')).toBe('A minor');
+  });
+});
+
+describe('training schedules', () => {
+  it('has templates with valid modes and options', () => {
+    const ids = new Set<string>();
+    for (const template of SCHEDULE_TEMPLATES) {
+      expect(ids.has(template.id)).toBe(false);
+      ids.add(template.id);
+      expect(template.sessionMinutes).toBeGreaterThan(0);
+      expect(template.modes.length).toBeGreaterThan(0);
+      for (const mode of template.modes) {
+        expect(mode.minutes).toBeGreaterThan(0);
+        const config = applyModeOptions(settings(), mode.category, mode.options);
+        expect(config.category).toBe(mode.category);
+        expect(() => generateQuestion(config)).not.toThrow();
+      }
+    }
+    expect(SCHEDULE_TEMPLATES.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('applies mode options without changing unrelated settings', () => {
+    const base = settings({ category: 'chords', rhythmClick: true });
+    const next = applyModeOptions(base, 'note-reading', {
+      clef: 'bass',
+      noteAccidentals: false,
+      maxLedgerLines: 1,
+      noteInput: 'piano',
+      noteOctave: true,
+    });
+    expect(next.category).toBe('note-reading');
+    expect(next.clef).toBe('bass');
+    expect(next.noteAccidentals).toBe(false);
+    expect(next.maxLedgerLines).toBe(1);
+    expect(next.noteInput).toBe('piano');
+    expect(next.noteOctave).toBe(true);
+    expect(next.rhythmClick).toBe(true);
+  });
+
+  it('clones templates and sums mode minutes', () => {
+    const template = SCHEDULE_TEMPLATES[0];
+    const schedule = templateToSchedule(template);
+    const intervalsMode = schedule.modes.find((mode) => mode.category === 'intervals');
+    intervalsMode?.options.intervals?.push('P1');
+    const templateIntervals = template.modes.find((mode) => mode.category === 'intervals');
+    expect(templateIntervals?.options.intervals ?? []).not.toContain('P1');
+    expect(scheduleModeMinutes(schedule)).toBe(
+      schedule.modes.reduce((sum, mode) => sum + mode.minutes, 0),
+    );
+  });
+
+  it('sanitizes stored schedules and rejects broken ones', () => {
+    expect(sanitizeSchedule(null)).toBeNull();
+    expect(sanitizeSchedule({ sessionMinutes: 0, modes: [] })).toBeNull();
+    const fallback = defaultSchedule();
+    const valid = sanitizeSchedule({
+      ...fallback,
+      name: '  Test plan  ',
+      modes: [
+        { category: 'rhythm', minutes: 4, options: { rhythmLevel: 2, rhythmBpm: 100 } },
+        { category: 'chords', minutes: 0, options: {} },
+        { category: 'bogus', minutes: 3, options: {} },
+        { category: 'intervals', minutes: 6, options: { direction: 'down' } },
+      ],
+    });
+    expect(valid).not.toBeNull();
+    expect(valid?.name).toBe('Test plan');
+    expect(valid?.modes.map((mode) => mode.category)).toEqual(['intervals', 'rhythm']);
+    expect(valid?.modes[1].minutes).toBe(4);
+    expect(valid?.modes[1].options.rhythmBpm).toBe(100);
+  });
+});
+
+describe('daily reminder time', () => {
+  it('parses and formats clock times', () => {
+    expect(parseReminderTime('07:05')).toEqual({ hours: 7, minutes: 5 });
+    expect(parseReminderTime('bad')).toEqual({ hours: 9, minutes: 0 });
+    expect(formatReminderTime('07:05')).toBe('07:05');
+    expect(formatReminderTime('9:5')).toBe('09:00');
+  });
+
+  it('finds the next reminder time later today or tomorrow', () => {
+    const morning = new Date(2026, 11, 18, 8, 0, 0);
+    expect(nextReminderAt('09:30', morning).getTime()).toBe(new Date(2026, 11, 18, 9, 30, 0).getTime());
+    const evening = new Date(2026, 11, 18, 10, 0, 0);
+    expect(nextReminderAt('09:30', evening).getTime()).toBe(new Date(2026, 11, 19, 9, 30, 0).getTime());
+  });
+
+  it('marks a reminder due once per day after its time', () => {
+    const morning = new Date(2026, 11, 18, 8, 0, 0);
+    const later = new Date(2026, 11, 18, 10, 0, 0);
+    expect(isReminderDue('09:30', null, morning)).toBe(false);
+    expect(isReminderDue('09:30', null, later)).toBe(true);
+    expect(isReminderDue('09:30', localDateKey(later), later)).toBe(false);
+    expect(isReminderDue('09:30', '2026-12-17', later)).toBe(true);
   });
 });
