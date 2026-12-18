@@ -13,6 +13,7 @@ import { ExerciseCard, preferredPlayMode, type AnswerStatus } from './components
 import { SettingsPanel } from './components/SettingsPanel';
 import { Sidebar } from './components/Sidebar';
 import { playQuestion, preloadPiano, resumeAudio, setVolume, type PlayMode } from './music/audio';
+import { stopMicrophone } from './music/liveInput';
 import {
   CATEGORIES,
   RHYTHM_LEVELS,
@@ -22,6 +23,7 @@ import {
   generateQuestion,
   generateQuestionFocused,
   hasAudio,
+  parseChordInput,
   weakSpotLabel,
   type Question,
 } from './music/exercises';
@@ -37,6 +39,7 @@ import {
   keysForFlavor,
   normalizeIntervals,
   type CategoryId,
+  type ChordSet,
   type ClefId,
   type ClefSetting,
   type Direction,
@@ -189,6 +192,10 @@ function loadSettings(): Settings {
       typeof parsed.rhythmClick === 'boolean' ? parsed.rhythmClick : DEFAULT_SETTINGS.rhythmClick;
     const rhythmSwing =
       typeof parsed.rhythmSwing === 'boolean' ? parsed.rhythmSwing : DEFAULT_SETTINGS.rhythmSwing;
+    const chordSet: ChordSet =
+      parsed.chordSet === 'triads' || parsed.chordSet === 'sevenths'
+        ? parsed.chordSet
+        : DEFAULT_SETTINGS.chordSet;
     const rawFretStart = Number(parsed.fretboardStart);
     const rawFretEnd = Number(parsed.fretboardEnd);
     const fretboardStart =
@@ -220,11 +227,15 @@ function loadSettings(): Settings {
           ? parsed.noteAccidentals
           : DEFAULT_SETTINGS.noteAccidentals,
       noteInput:
-        parsed.noteInput === 'piano' || parsed.noteInput === 'fretboard'
+        parsed.noteInput === 'piano' ||
+        parsed.noteInput === 'fretboard' ||
+        parsed.noteInput === 'midi' ||
+        parsed.noteInput === 'audio'
           ? parsed.noteInput
           : DEFAULT_SETTINGS.noteInput,
       noteOctave:
         typeof parsed.noteOctave === 'boolean' ? parsed.noteOctave : DEFAULT_SETTINGS.noteOctave,
+      chordSet,
       fretboardStart,
       fretboardEnd,
       autoPlay: typeof parsed.autoPlay === 'boolean' ? parsed.autoPlay : DEFAULT_SETTINGS.autoPlay,
@@ -495,6 +506,7 @@ export default function App() {
 
   function handleCategoryChange(category: CategoryId) {
     if (category === settings.category) return;
+    if (category !== 'note-reading') stopMicrophone();
     setPoolNotice(null);
     setLastResult(null);
     applySettings({ category });
@@ -548,6 +560,46 @@ export default function App() {
     applySettings({ direction });
   }
 
+  function handleChordSetChange(chordSet: ChordSet) {
+    if (chordSet === settings.chordSet) return;
+    applySettings({ chordSet });
+  }
+
+  function handleChordSymbolSubmit(text: string) {
+    if (question.category !== 'chords' || status !== 'idle') return;
+    const parsed = parseChordInput(text);
+    if (!parsed) {
+      showToast('Type a chord name like Dm7 or G7, or a type like m7.');
+      return;
+    }
+    const option = question.options.find((choice) => choice.id === parsed.quality);
+    if (!option) {
+      showToast('That chord type is not an option here.');
+      return;
+    }
+
+    const rootName = question.notes[0].name;
+    if (parsed.root && parsed.root !== rootName) {
+      if (answerLock.current) return;
+      answerLock.current = true;
+      clearPrefixTimer();
+      setTypedPrefix(null);
+      setSelected(null);
+      const correctLabel =
+        question.options.find((choice) => choice.id === question.correctId)?.label ??
+        question.correctId;
+      setLastResult({
+        correct: false,
+        chosen: `${parsed.root} · ${option.label}`,
+        answer: `${rootName} · ${correctLabel}`,
+      });
+      recordResult(false, question.correctId);
+      setStatus('wrong');
+      return;
+    }
+    handleAnswer(option.id);
+  }
+
   function handleMaxLedgerLinesChange(value: number) {
     if (value === settings.maxLedgerLines) return;
     applySettings({ maxLedgerLines: value });
@@ -560,6 +612,7 @@ export default function App() {
 
   function handleNoteInputChange(mode: NoteInputMode) {
     if (mode === settings.noteInput) return;
+    if (mode !== 'audio') stopMicrophone();
     // With exact octaves, a new note must fit the chosen piano or fretboard view.
     const restart =
       settings.category === 'note-reading' &&
@@ -1009,6 +1062,7 @@ export default function App() {
                 typedPrefix={typedPrefix}
                 noteInput={settings.noteInput}
                 onNoteInputChange={handleNoteInputChange}
+                onChordSubmit={handleChordSymbolSubmit}
                 octaveRequired={settings.noteOctave}
                 onOctaveChange={handleNoteOctaveChange}
                 maxLedgerLines={settings.maxLedgerLines}
@@ -1077,6 +1131,7 @@ export default function App() {
               onPresetChange={handlePresetChange}
               onToggleInterval={handleToggleInterval}
               onDirectionChange={handleDirectionChange}
+              onChordSetChange={handleChordSetChange}
               onMaxLedgerLinesChange={handleMaxLedgerLinesChange}
               onNoteAccidentalsChange={handleNoteAccidentalsChange}
               onAutoPlayChange={handleAutoPlayChange}

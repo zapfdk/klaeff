@@ -3,7 +3,8 @@ export type ClefId = 'treble' | 'bass' | 'alto' | 'tenor';
 export type ClefSetting = ClefId | 'mixed';
 export type KeyMode = 'fixed' | 'random';
 export type KeyFlavor = 'major' | 'minor' | 'both';
-export type NoteInputMode = 'buttons' | 'piano' | 'fretboard';
+export type NoteInputMode = 'buttons' | 'piano' | 'fretboard' | 'midi' | 'audio';
+export type ChordSet = 'triads' | 'mixed' | 'sevenths';
 export type Direction = 'up' | 'down' | 'mixed' | 'together';
 export type AnswerDirection = 'up' | 'down' | 'together';
 export type CategoryId = 'intervals' | 'note-reading' | 'chords' | 'rhythm' | 'key-signatures';
@@ -37,6 +38,8 @@ export interface Settings {
   // How many ledger lines are allowed above and below the staff. 0 keeps notes on the staff.
   maxLedgerLines: number;
   noteAccidentals: boolean;
+  // Which chord kinds the Chords exercise uses: triads, seventh chords, or both.
+  chordSet: ChordSet;
   noteInput: NoteInputMode;
   // When on, piano and fretboard answers must match the note's octave.
   noteOctave: boolean;
@@ -251,6 +254,7 @@ export const DEFAULT_SETTINGS: Settings = {
   direction: 'mixed',
   maxLedgerLines: 2,
   noteAccidentals: true,
+  chordSet: 'mixed',
   noteInput: 'buttons',
   noteOctave: false,
   fretboardStart: 0,

@@ -849,6 +849,62 @@ kbd {
   font-size: 11px;
 }
 
+.chord-input-form {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.chord-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.chord-input::placeholder {
+  color: var(--muted);
+}
+
+.chord-input:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(231, 111, 81, 0.16);
+}
+
+.chord-input:disabled {
+  opacity: 0.6;
+}
+
+.chord-submit {
+  flex: 0 0 auto;
+  padding: 8px 13px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--ink);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.chord-submit:hover:not(:disabled) {
+  background: var(--accent-dark);
+}
+
+.chord-submit:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
 /* Note reading input switch */
 
 .input-switch-row {
@@ -861,6 +917,7 @@ kbd {
 
 .input-switch {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 3px;
   padding: 3px;
   background: var(--paper-2);
@@ -907,6 +964,100 @@ kbd {
 
 .octave-toggle.is-active .octave-toggle-dot {
   background: var(--accent);
+}
+
+.live-input {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.live-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.live-input-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 13px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--ink);
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.live-input-button:hover:not(:disabled) {
+  background: var(--accent-dark);
+}
+
+.live-input-button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.live-input-button.secondary {
+  color: var(--ink-2);
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.live-input-button.secondary:hover {
+  color: var(--accent-dark);
+  background: var(--paper-2);
+}
+
+.live-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  color: var(--green);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(47, 125, 91, 0.12);
+  border: 1px solid rgba(47, 125, 91, 0.35);
+  border-radius: 999px;
+}
+
+.live-status-pill::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: var(--green);
+  border-radius: 50%;
+}
+
+.live-devices {
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.live-input-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.live-input-status.is-error {
+  color: var(--red);
+  font-weight: 600;
 }
 
 .input-switch button {
@@ -1109,6 +1260,13 @@ kbd {
   text-align: center;
 }
 
+.fret-numbers .fret-open-label {
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .fretboard-body {
   display: flex;
 }
@@ -1152,15 +1310,26 @@ kbd {
   pointer-events: none;
 }
 
-.fret-nut {
+.fret-open-zone {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 0;
-  z-index: 3;
+  z-index: 0;
+  background: linear-gradient(180deg, #2b1a11, #1c100a);
+  border-radius: 4px 0 0 4px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.fret-nut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
   width: 5px;
   background: linear-gradient(90deg, #cbb78f, #f0e4c8 45%, #b8a47c);
   box-shadow: 1px 0 2px rgba(0, 0, 0, 0.4);
+  transform: translateX(-50%);
 }
 
 .fret-wire {
@@ -1225,6 +1394,15 @@ kbd {
 
 .fret-cell.is-disabled {
   background: rgba(18, 9, 4, 0.38);
+}
+
+.fret-open-mark {
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 0 auto;
+  border: 1.5px solid rgba(240, 226, 202, 0.7);
+  border-radius: 50%;
 }
 
 .fret-cell:not(:disabled):hover {

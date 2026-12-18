@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ArrowRight,
   AudioLines,
@@ -12,6 +13,7 @@ import {
 import type { PlayMode } from '../music/audio';
 import { categoryInfo, hasAudio, type Question } from '../music/exercises';
 import { CLEFS, type NoteInputMode } from '../music/theory';
+import { AudioInput, MidiInput } from './LiveInputs';
 import { FretboardInput, PianoInput } from './NoteInputs';
 import { RhythmTrainer } from './RhythmTrainer';
 import { Staff } from './Staff';
@@ -20,6 +22,8 @@ const NOTE_INPUTS: { id: NoteInputMode; label: string }[] = [
   { id: 'buttons', label: 'Buttons' },
   { id: 'piano', label: 'Piano' },
   { id: 'fretboard', label: 'Fretboard' },
+  { id: 'midi', label: 'MIDI' },
+  { id: 'audio', label: 'Audio' },
 ];
 
 
@@ -34,6 +38,7 @@ interface ExerciseCardProps {
   onNoteInputChange?: (mode: NoteInputMode) => void;
   octaveRequired?: boolean;
   onOctaveChange?: (value: boolean) => void;
+  onChordSubmit?: (text: string) => void;
   maxLedgerLines?: number;
   fretboardStart?: number;
   fretboardEnd?: number;
@@ -81,6 +86,7 @@ export function ExerciseCard({
   onNoteInputChange,
   octaveRequired = false,
   onOctaveChange,
+  onChordSubmit,
   maxLedgerLines = 2,
   fretboardStart = 0,
   fretboardEnd = 5,
@@ -98,6 +104,7 @@ export function ExerciseCard({
   onPlay,
 }: ExerciseCardProps) {
   const meta = categoryInfo(question.category);
+  const [chordText, setChordText] = useState('');
   const answered = status !== 'idle';
   const isCorrect = status === 'correct';
   const audio = hasAudio(question);
@@ -278,6 +285,20 @@ export function ExerciseCard({
             onFretStartChange={onFretboardStartChange}
             onFretEndChange={onFretboardEndChange}
           />
+        ) : question.category === 'note-reading' && noteInput === 'midi' ? (
+          <MidiInput
+            question={question}
+            status={status}
+            octaveRequired={octaveRequired}
+            onAnswer={onAnswer}
+          />
+        ) : question.category === 'note-reading' && noteInput === 'audio' ? (
+          <AudioInput
+            question={question}
+            status={status}
+            octaveRequired={octaveRequired}
+            onAnswer={onAnswer}
+          />
         ) : (
         <div
           className={`options-grid ${question.options.length > 6 ? 'is-many' : ''}`}
@@ -328,13 +349,29 @@ export function ExerciseCard({
         )}
 
         {question.category === 'note-reading' &&
-          !(octaveRequired && noteInput !== 'buttons') && (
+          !(octaveRequired && noteInput !== 'buttons') &&
+          noteInput !== 'midi' &&
+          noteInput !== 'audio' && (
             <p className="keyboard-hint">
               Type the note name to answer. For accidentals, type the sign first:{' '}
               <kbd>b</kbd> <kbd>B</kbd> for B♭ and <kbd>#</kbd> or <kbd>s</kbd> <kbd>F</kbd>{' '}
               for F♯.
             </p>
           )}
+
+        {question.category === 'note-reading' && noteInput === 'midi' && (
+          <p className="keyboard-hint">
+            Play the note on a MIDI keyboard. The note name follows the key.
+            {octaveRequired ? ' The octave must match the written note.' : ''}
+          </p>
+        )}
+
+        {question.category === 'note-reading' && noteInput === 'audio' && (
+          <p className="keyboard-hint">
+            Play or sing the note into the microphone. Hold one steady pitch for a moment.
+            {octaveRequired ? ' The octave must match the written note.' : ''}
+          </p>
+        )}
 
         {question.category === 'note-reading' && octaveRequired && noteInput === 'piano' && (
           <p className="keyboard-hint">
@@ -350,6 +387,40 @@ export function ExerciseCard({
               sounds the written note an octave lower.
             </p>
           )}
+
+        {question.category === 'chords' && onChordSubmit && (
+          <form
+            className="chord-input-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const value = chordText.trim();
+              if (!value || answered) return;
+              onChordSubmit(value);
+              setChordText('');
+            }}
+          >
+            <input
+              type="text"
+              className="chord-input"
+              placeholder="Type chord name, e.g. Dm7 or G7"
+              aria-label="Chord name"
+              value={chordText}
+              onChange={(event) => setChordText(event.target.value)}
+              disabled={answered}
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+            <button
+              type="submit"
+              className="chord-submit"
+              disabled={answered || !chordText.trim()}
+            >
+              Check
+            </button>
+          </form>
+        )}
 
         {question.category === 'key-signatures' && (
           <p className="keyboard-hint">
@@ -369,7 +440,10 @@ export function ExerciseCard({
 
         {question.category === 'chords' && (
           <p className="keyboard-hint">
-            Press <kbd>1</kbd>–<kbd>4</kbd> to choose an answer.
+            Press <kbd>1</kbd>–<kbd>{question.options.length}</kbd> to choose an answer, or type
+            the chord name with its root, for example <kbd>Dm7</kbd> or <kbd>G7</kbd>, and press
+            Enter. You can also type only the type: <kbd>m7</kbd>, <kbd>maj7</kbd>,{' '}
+            <kbd>7</kbd>, <kbd>dim</kbd>, <kbd>aug</kbd>.
           </p>
         )}
       </div>

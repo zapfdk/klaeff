@@ -16,11 +16,13 @@ import {
   transposeByInterval,
   type Settings,
 } from '../src/music/theory';
+import { detectPitch, frequencyToMidi } from '../src/music/pitch';
 import {
   RHYTHM_LEVELS,
   evaluateRhythm,
   generateQuestion,
   generateQuestionFocused,
+  parseChordInput,
   rhythmTiming,
   weakSpotLabel,
   type ChordQuestion,
@@ -226,6 +228,7 @@ describe('chords', () => {
             fixedKey,
             keyFlavor: flavor,
             clef: 'treble',
+            chordSet: 'triads',
           }),
           null,
         ) as ChordQuestion;
@@ -250,6 +253,7 @@ describe('chords', () => {
           fixedKey: 'Am',
           keyFlavor: 'minor',
           clef: 'treble',
+          chordSet: 'triads',
         }),
         null,
       ) as ChordQuestion;
@@ -260,6 +264,75 @@ describe('chords', () => {
       expect(question.feedbackText).toContain(accidentalSymbol(0) ? '' : 'A minor');
       expect(aMinor.mode).toBe('minor');
     }
+  });
+
+  it('builds diatonic seventh chords with four notes', () => {
+    const expectedMajor: Record<number, string> = {
+      0: 'maj7',
+      1: 'min7',
+      2: 'min7',
+      3: 'maj7',
+      4: 'dom7',
+      5: 'min7',
+      6: 'halfdim7',
+    };
+    const expectedMinor: Record<number, string> = {
+      0: 'min7',
+      1: 'halfdim7',
+      2: 'maj7',
+      3: 'min7',
+      4: 'min7',
+      5: 'maj7',
+      6: 'dom7',
+    };
+    for (const [fixedKey, flavor, expected] of [
+      ['C', 'major', expectedMajor],
+      ['Am', 'minor', expectedMinor],
+    ] as const) {
+      for (let i = 0; i < 40; i += 1) {
+        const question = generateQuestion(
+          settings({
+            category: 'chords',
+            keyMode: 'fixed',
+            fixedKey,
+            keyFlavor: flavor,
+            chordSet: 'sevenths',
+          }),
+          null,
+        ) as ChordQuestion;
+        expect(question.kind).toBe('seventh');
+        expect(question.notes).toHaveLength(4);
+        expect(question.options).toHaveLength(5);
+        expect(question.correctId).toBe(expected[question.degree]);
+        expect(question.options.some((option) => option.id === question.correctId)).toBe(true);
+      }
+    }
+  });
+
+  it('mixes triads and seventh chords when mixed is on', () => {
+    const kinds = new Set<string>();
+    for (let i = 0; i < 80; i += 1) {
+      const question = generateQuestion(
+        settings({ category: 'chords', chordSet: 'mixed' }),
+        null,
+      ) as ChordQuestion;
+      kinds.add(question.kind);
+      expect(question.notes).toHaveLength(question.kind === 'seventh' ? 4 : 3);
+    }
+    expect(kinds.has('triad')).toBe(true);
+    expect(kinds.has('seventh')).toBe(true);
+  });
+
+  it('parses typed chord symbols with and without a root', () => {
+    expect(parseChordInput('Dm7')).toEqual({ root: 'D', quality: 'min7' });
+    expect(parseChordInput('G7')).toEqual({ root: 'G', quality: 'dom7' });
+    expect(parseChordInput('F#maj7')).toEqual({ root: 'F♯', quality: 'maj7' });
+    expect(parseChordInput('Bbm7b5')).toEqual({ root: 'B♭', quality: 'halfdim7' });
+    expect(parseChordInput('Cdim')).toEqual({ root: 'C', quality: 'diminished' });
+    expect(parseChordInput('m7')).toEqual({ root: null, quality: 'min7' });
+    expect(parseChordInput('M7')).toEqual({ root: null, quality: 'maj7' });
+    expect(parseChordInput('halfdim7')).toEqual({ root: null, quality: 'halfdim7' });
+    expect(parseChordInput('Hmaj7')).toBeNull();
   });
 });
 
@@ -400,6 +473,34 @@ describe('ledger line range', () => {
   });
 });
 
+describe('audio pitch detection', () => {
+  function sine(frequency: number, sampleRate = 44100, size = 2048): Float32Array {
+    const samples = new Float32Array(size);
+    for (let i = 0; i < size; i += 1) {
+      samples[i] = 0.5 * Math.sin((2 * Math.PI * frequency * i) / sampleRate);
+    }
+    return samples;
+  }
+
+  it('finds the pitch of a steady tone', () => {
+    const a4 = detectPitch(sine(440), 44100);
+    expect(a4).not.toBeNull();
+    expect(Math.abs((a4 ?? 0) - 440)).toBeLessThan(5);
+    expect(frequencyToMidi(a4 ?? 0)).toBe(69);
+
+    const c4 = detectPitch(sine(261.63, 48000), 48000);
+    expect(c4).not.toBeNull();
+    expect(frequencyToMidi(c4 ?? 0)).toBe(60);
+  });
+
+  it('ignores silence and maps out-of-tune pitches', () => {
+    expect(detectPitch(new Float32Array(2048), 44100)).toBeNull();
+    expect(frequencyToMidi(440)).toBe(69);
+    expect(frequencyToMidi(261.63)).toBe(60);
+    expect(frequencyToMidi(452)).toBeNull();
+  });
+});
+
 describe('fretboard exact octave', () => {
   it('uses guitar 8vb and picks notes with a visible spot in the fret section', () => {
     const sections: [number, number][] = [
@@ -453,6 +554,7 @@ describe('weak spots', () => {
     expect(weakSpotLabel('intervals', 'm3')).toBe('m3 · Minor 3rd');
     expect(weakSpotLabel('note-reading', 'F♯')).toBe('F♯');
     expect(weakSpotLabel('chords', 'major')).toBe('Major triad');
+    expect(weakSpotLabel('chords', 'dom7')).toBe('Dominant 7th');
     expect(weakSpotLabel('key-signatures', 'Am')).toBe('A minor');
   });
 });

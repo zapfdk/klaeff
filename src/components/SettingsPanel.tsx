@@ -20,6 +20,7 @@ import {
   getPresetFor,
   keysForFlavor,
   normalizeIntervals,
+  type ChordSet,
   type ClefSetting,
   type Direction,
   type IntervalId,
@@ -45,6 +46,7 @@ interface SettingsPanelProps {
   onPresetChange: (preset: IntervalPresetId) => void;
   onToggleInterval: (id: IntervalId) => void;
   onDirectionChange: (direction: Direction) => void;
+  onChordSetChange: (chordSet: ChordSet) => void;
   onMaxLedgerLinesChange: (lines: number) => void;
   onNoteAccidentalsChange: (value: boolean) => void;
   onAutoPlayChange: (value: boolean) => void;
@@ -72,6 +74,12 @@ const DIRECTIONS: { id: Direction; label: string }[] = [
 
 const PRESET_ORDER: IntervalPresetId[] = ['starter', 'common', 'all'];
 
+const CHORD_SET_OPTIONS: { id: ChordSet; label: string }[] = [
+  { id: 'triads', label: 'Triads' },
+  { id: 'mixed', label: 'Mixed' },
+  { id: 'sevenths', label: '7ths' },
+];
+
 export function SettingsPanel({
   settings,
   poolNotice,
@@ -85,6 +93,7 @@ export function SettingsPanel({
   onPresetChange,
   onToggleInterval,
   onDirectionChange,
+  onChordSetChange,
   onMaxLedgerLinesChange,
   onNoteAccidentalsChange,
   onAutoPlayChange,
@@ -482,6 +491,50 @@ export function SettingsPanel({
               </button>
             ))}
           </div>
+        </section>
+      )}
+
+      {category === 'chords' && (
+        <section className="setting-group">
+          <div className="setting-label-row">
+            <span className="setting-label">Chord types</span>
+            <span>
+              {settings.chordSet === 'triads'
+                ? 'Triads only'
+                : settings.chordSet === 'sevenths'
+                  ? 'Seventh chords only'
+                  : 'Triads and 7th chords'}
+            </span>
+          </div>
+
+          <div className="segmented three" role="group" aria-label="Chord types">
+            {CHORD_SET_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={settings.chordSet === option.id ? 'is-active' : ''}
+                onClick={() => onChordSetChange(option.id)}
+                aria-pressed={settings.chordSet === option.id}
+                title={
+                  option.id === 'triads'
+                    ? 'Three-note chords only'
+                    : option.id === 'sevenths'
+                      ? 'Four-note seventh chords only'
+                      : 'Mix triads and seventh chords'
+                }
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="setting-help">
+            {settings.chordSet === 'triads'
+              ? 'Three-note chords: major, minor, diminished and augmented.'
+              : settings.chordSet === 'sevenths'
+                ? 'Four-note chords: dominant 7th, major 7th, minor 7th, half-diminished 7th and diminished 7th.'
+                : 'Triads and seventh chords take turns. Seventh chords add a fourth note.'}
+          </p>
         </section>
       )}
 

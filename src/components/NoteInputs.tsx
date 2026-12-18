@@ -17,7 +17,7 @@ const BLACK_AFTER_WHITE = [0, 2, 5, 7, 9];
 
 // The same note name can be spelled as a sharp or a flat. Find the answer
 // option that matches a pitch class, or null when this note is not an option.
-function optionForPitchClass(question: NoteQuestion, pc: number) {
+export function optionForPitchClass(question: NoteQuestion, pc: number) {
   const target = ((pc % 12) + 12) % 12;
   return (
     question.options.find((option) => {
@@ -245,8 +245,20 @@ export function FretboardInput({
   const end = Math.max(start + 1, Math.min(12, fretEnd));
   const frets = Array.from({ length: end - start + 1 }, (_, index) => start + index);
   const lastFretOptions = Array.from({ length: 12 - start }, (_, index) => start + 1 + index);
-  const showNut = start === 0;
+  const hasOpen = start === 0;
   const correctId = octaveRequired ? question.note.display : question.correctId;
+  // The open strings sit before the nut, so give them a narrower strip so they
+  // do not look like a fret. "fret 0" is not a fret.
+  const weights = frets.map((fret) => (hasOpen && fret === 0 ? 0.8 : 1));
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const bounds = [0];
+  let weightSoFar = 0;
+  for (const weight of weights) {
+    weightSoFar += weight;
+    bounds.push(weightSoFar / totalWeight);
+  }
+  const gridColumns = weights.map((weight) => `${weight}fr`).join(' ');
+  const openWidth = hasOpen ? bounds[1] * 100 : 0;
 
   return (
     <div className="fretboard-input" role="group" aria-label="Guitar fretboard">
@@ -284,17 +296,22 @@ export function FretboardInput({
           className="fretboard"
           style={
             {
-              '--fret-count': frets.length,
-              minWidth: `${34 + frets.length * 34}px`,
+              minWidth: `${34 + Math.round(totalWeight * 34)}px`,
             } as CSSProperties
           }
         >
           <div className="fret-header" aria-hidden="true">
             <span className="fret-corner" />
-            <div className="fret-numbers">
-              {frets.map((fret) => (
-                <span key={fret}>{fret}</span>
-              ))}
+            <div className="fret-numbers" style={{ gridTemplateColumns: gridColumns }}>
+              {frets.map((fret) =>
+                fret === 0 ? (
+                  <span key={fret} className="fret-open-label">
+                    open
+                  </span>
+                ) : (
+                  <span key={fret}>{fret}</span>
+                ),
+              )}
             </div>
           </div>
 
@@ -305,18 +322,26 @@ export function FretboardInput({
               ))}
             </div>
 
-            <div className={`fretboard-board ${showNut ? 'has-nut' : ''}`}>
+            <div className={`fretboard-board ${hasOpen ? 'has-open' : ''}`}>
               <div className="fret-overlay" aria-hidden="true">
-                {showNut && <span className="fret-nut" />}
-                {frets.map((fret, index) =>
-                  index === 0 ? null : (
+                {hasOpen && (
+                  <span className="fret-open-zone" style={{ width: `${openWidth}%` }} />
+                )}
+                {hasOpen && (
+                  <span className="fret-nut" style={{ left: `${openWidth}%` }} />
+                )}
+                {frets.map((fret, index) => {
+                  if (index === 0) return null;
+                  // The line after the open strings is the nut, not a fret wire.
+                  if (hasOpen && fret === 1) return null;
+                  return (
                     <span
                       key={`wire-${fret}`}
                       className="fret-wire"
-                      style={{ left: `${(index / frets.length) * 100}%` }}
+                      style={{ left: `${bounds[index] * 100}%` }}
                     />
-                  ),
-                )}
+                  );
+                })}
                 {GUITAR_STRINGS.map((string, index) => (
                   <span
                     key={`string-${string.name}-${index}`}
@@ -329,7 +354,8 @@ export function FretboardInput({
                 ))}
                 {frets.map((fret) => {
                   if (!INLAY_FRETS.includes(fret)) return null;
-                  const left = `${((fret - start + 0.5) / frets.length) * 100}%`;
+                  const column = fret - start;
+                  const left = `${((bounds[column] + bounds[column + 1]) / 2) * 100}%`;
                   if (fret === 12 || fret === 24) {
                     return (
                       <Fragment key={`inlay-${fret}`}>
@@ -350,7 +376,11 @@ export function FretboardInput({
 
               <div className="fret-grid">
                 {GUITAR_STRINGS.map((string, stringIndex) => (
-                  <div className="fret-row" key={stringIndex}>
+                  <div
+                    className="fret-row"
+                    key={stringIndex}
+                    style={{ gridTemplateColumns: gridColumns }}
+                  >
                     {frets.map((fret) => {
                       // Guitar is written an octave higher than it sounds.
                       const soundingMidi = string.openMidi + fret;
@@ -366,13 +396,15 @@ export function FretboardInput({
                         <button
                           key={fret}
                           type="button"
-                          className={`fret-cell ${cls}`}
+                          className={`fret-cell ${fret === 0 ? 'is-open' : ''} ${cls}`}
                           disabled={!answerId || locked}
                           onClick={() => answerId && onAnswer(answerId)}
-                          aria-label={`String ${string.name}, fret ${fret}: ${
-                            octaveRequired ? display : label
-                          }`}
-                        />
+                          aria-label={`String ${string.name}, ${
+                            fret === 0 ? 'open string' : `fret ${fret}`
+                          }: ${octaveRequired ? display : label}`}
+                        >
+                          {fret === 0 && <span className="fret-open-mark" aria-hidden="true" />}
+                        </button>
                       );
                     })}
                   </div>

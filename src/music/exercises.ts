@@ -78,7 +78,8 @@ export interface NoteQuestion extends BaseQuestionData {
 
 export interface ChordQuestion extends BaseQuestionData {
   category: 'chords';
-  notes: [Note, Note, Note];
+  notes: Note[];
+  kind: ChordKind;
   degree: number;
 }
 
@@ -145,7 +146,7 @@ export const CATEGORIES: CategoryInfo[] = [
     intro: 'Read the three notes on the staff, then choose the type of triad.',
     eyebrow: 'Chord',
     heading: 'Name that chord',
-    tip: 'Check the third first: major or minor. Then check the fifth.',
+    tip: 'Check the third first: major or minor. Then check the fifth and, for seventh chords, the seventh.',
   },
   {
     id: 'rhythm',
@@ -249,17 +250,32 @@ export const RHYTHM_TOLERANCE_BEATS = 0.2;
 // The swung off-beat eighth needs a tighter window, or a straight tap would pass.
 export const RHYTHM_SWING_TOLERANCE_BEATS = 0.12;
 
-type TriadQuality = 'major' | 'minor' | 'diminished' | 'augmented';
+export type ChordQuality =
+  | 'major'
+  | 'minor'
+  | 'diminished'
+  | 'augmented'
+  | 'dom7'
+  | 'maj7'
+  | 'min7'
+  | 'halfdim7'
+  | 'dim7';
+export type ChordKind = 'triad' | 'seventh';
 
-const TRIAD_TYPES: { id: TriadQuality; label: string }[] = [
-  { id: 'major', label: 'Major triad' },
-  { id: 'minor', label: 'Minor triad' },
-  { id: 'diminished', label: 'Diminished triad' },
-  { id: 'augmented', label: 'Augmented triad' },
+export const CHORD_TYPES: { id: ChordQuality; label: string; kind: ChordKind }[] = [
+  { id: 'major', label: 'Major triad', kind: 'triad' },
+  { id: 'minor', label: 'Minor triad', kind: 'triad' },
+  { id: 'diminished', label: 'Diminished triad', kind: 'triad' },
+  { id: 'augmented', label: 'Augmented triad', kind: 'triad' },
+  { id: 'dom7', label: 'Dominant 7th', kind: 'seventh' },
+  { id: 'maj7', label: 'Major 7th', kind: 'seventh' },
+  { id: 'min7', label: 'Minor 7th', kind: 'seventh' },
+  { id: 'halfdim7', label: 'Half-diminished 7th', kind: 'seventh' },
+  { id: 'dim7', label: 'Diminished 7th', kind: 'seventh' },
 ];
 
 // Diatonic triads in a major key: I ii iii IV V vi vii°
-const DEGREE_QUALITY: TriadQuality[] = [
+const DEGREE_QUALITY: ChordQuality[] = [
   'major',
   'minor',
   'minor',
@@ -270,7 +286,7 @@ const DEGREE_QUALITY: TriadQuality[] = [
 ];
 
 // Diatonic triads in a natural minor key: i ii° III iv v VI VII
-const DEGREE_QUALITY_MINOR: TriadQuality[] = [
+const DEGREE_QUALITY_MINOR: ChordQuality[] = [
   'minor',
   'diminished',
   'major',
@@ -279,6 +295,91 @@ const DEGREE_QUALITY_MINOR: TriadQuality[] = [
   'major',
   'major',
 ];
+
+// Diatonic seventh chords in a major key: Imaj7 ii7 iii7 IVmaj7 V7 vi7 viiø7
+const DEGREE_SEVENTH_MAJOR: ChordQuality[] = [
+  'maj7',
+  'min7',
+  'min7',
+  'maj7',
+  'dom7',
+  'min7',
+  'halfdim7',
+];
+
+// Diatonic seventh chords in a natural minor key: i7 iiø7 IIImaj7 iv7 v7 VImaj7 VII7
+const DEGREE_SEVENTH_MINOR: ChordQuality[] = [
+  'min7',
+  'halfdim7',
+  'maj7',
+  'min7',
+  'min7',
+  'maj7',
+  'dom7',
+];
+
+// Chord symbols as typed by the user, for example Dm7, G7, F#dim or maj7.
+// The root is optional; when it is present it must match the chord root.
+const CHORD_SUFFIXES: Record<string, ChordQuality> = {
+  '': 'major',
+  maj: 'major',
+  M: 'major',
+  m: 'minor',
+  min: 'minor',
+  dim: 'diminished',
+  '°': 'diminished',
+  o: 'diminished',
+  aug: 'augmented',
+  '+': 'augmented',
+  '7': 'dom7',
+  maj7: 'maj7',
+  M7: 'maj7',
+  'Δ7': 'maj7',
+  m7: 'min7',
+  min7: 'min7',
+  m7b5: 'halfdim7',
+  'ø7': 'halfdim7',
+  'ø': 'halfdim7',
+  hdim7: 'halfdim7',
+  halfdim7: 'halfdim7',
+  dim7: 'dim7',
+  '°7': 'dim7',
+};
+
+function qualityForSuffix(suffix: string): ChordQuality | null {
+  if (Object.prototype.hasOwnProperty.call(CHORD_SUFFIXES, suffix)) {
+    return CHORD_SUFFIXES[suffix];
+  }
+  const lower = suffix.toLowerCase();
+  if (lower === 'm') return 'minor';
+  if (Object.prototype.hasOwnProperty.call(CHORD_SUFFIXES, lower)) {
+    const quality = CHORD_SUFFIXES[lower];
+    // Lowercase "m7" must stay a minor 7th, not become a major 7th.
+    if (lower === 'm7') return 'min7';
+    return quality;
+  }
+  return null;
+}
+
+export function parseChordInput(
+  input: string,
+): { root: string | null; quality: ChordQuality } | null {
+  const text = input.trim().replace(/♯/g, '#').replace(/♭/g, 'b');
+  if (!text) return null;
+
+  const rootMatch = /^([a-gA-G])([#bs]?)(.*)$/.exec(text);
+  if (rootMatch) {
+    const letter = rootMatch[1].toUpperCase();
+    const accidental = rootMatch[2] === 'b' ? '♭' : rootMatch[2] ? '♯' : '';
+    const suffix = rootMatch[3];
+    const quality = qualityForSuffix(suffix);
+    if (quality) return { root: `${letter}${accidental}`, quality };
+  }
+
+  const qualityOnly = qualityForSuffix(text);
+  if (qualityOnly) return { root: null, quality: qualityOnly };
+  return null;
+}
 
 const ROMAN_NUMERALS = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
 const ROMAN_NUMERALS_MINOR = ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'];
@@ -599,14 +700,19 @@ function generateNoteQuestion(
   };
 }
 
-function triadFor(key: KeyDef, degreeIndex: number, rootOctave: number): [Note, Note, Note] {
-  const notes = [0, 2, 4].map((offset) => {
+function chordFor(
+  key: KeyDef,
+  degreeIndex: number,
+  rootOctave: number,
+  kind: ChordKind,
+): Note[] {
+  const offsets = kind === 'seventh' ? [0, 2, 4, 6] : [0, 2, 4];
+  return offsets.map((offset) => {
     const index = degreeIndex + offset;
     const degree = key.degrees[index % 7];
     const octave = rootOctave + Math.floor(index / 7);
     return makeNote(LETTER_INDEX[degree.letter], degree.accidental, octave);
   });
-  return [notes[0], notes[1], notes[2]];
 }
 
 function generateChordQuestion(
@@ -616,12 +722,18 @@ function generateChordQuestion(
 ): ChordQuestion {
   const key = pickKey(settings, previous, settings.keyFlavor);
   const clef = pickClef(settings, previous);
+  const kind: ChordKind =
+    settings.chordSet === 'triads'
+      ? 'triad'
+      : settings.chordSet === 'sevenths'
+        ? 'seventh'
+        : pick(['triad', 'seventh'] as const);
 
   const collect = (range: { low: number; high: number }) => {
-    const found: { degree: number; notes: [Note, Note, Note] }[] = [];
+    const found: { degree: number; notes: Note[] }[] = [];
     for (let degree = 0; degree < 7; degree += 1) {
       for (let octave = 1; octave <= 6; octave += 1) {
-        const notes = triadFor(key, degree, octave);
+        const notes = chordFor(key, degree, octave, kind);
         if (notes.every((note) => note.midi >= range.low && note.midi <= range.high)) {
           found.push({ degree, notes });
         }
@@ -632,7 +744,9 @@ function generateChordQuestion(
 
   let candidates = collect(rangeFor(clef, settings.maxLedgerLines));
   if (candidates.length === 0) candidates = collect(rangeFor(clef, MAX_LEDGER_LINES));
-  if (candidates.length === 0) candidates = [{ degree: 0, notes: triadFor(key, 0, 4) }];
+  if (candidates.length === 0) {
+    candidates = [{ degree: 0, notes: chordFor(key, 0, 4, kind) }];
+  }
 
   let chosen = pick(candidates);
   if (previous && candidates.length > 1) {
@@ -644,13 +758,21 @@ function generateChordQuestion(
   }
 
   const { degree, notes } = chosen;
-  const degreeQualities = key.mode === 'minor' ? DEGREE_QUALITY_MINOR : DEGREE_QUALITY;
+  const degreeQualities =
+    kind === 'seventh'
+      ? key.mode === 'minor'
+        ? DEGREE_SEVENTH_MINOR
+        : DEGREE_SEVENTH_MAJOR
+      : key.mode === 'minor'
+        ? DEGREE_QUALITY_MINOR
+        : DEGREE_QUALITY;
   const romanNumerals = key.mode === 'minor' ? ROMAN_NUMERALS_MINOR : ROMAN_NUMERALS;
   const quality = degreeQualities[degree];
   const root = notes[0];
-  const qualityLabel = TRIAD_TYPES.find((type) => type.id === quality)?.label ?? 'Major triad';
+  const qualityLabel = CHORD_TYPES.find((type) => type.id === quality)?.label ?? 'Major triad';
   const names = notes.map((note) => note.name).join('–');
   const clefName = CLEFS[clef].name.toLowerCase();
+  const kindOptions = CHORD_TYPES.filter((type) => type.kind === kind);
 
   return {
     id,
@@ -658,16 +780,19 @@ function generateChordQuestion(
     clef,
     key,
     notes,
+    kind,
     degree,
     correctId: quality,
-    options: shuffle(TRIAD_TYPES).map((type) => ({ id: type.id, label: type.label })),
-    feedbackText: `${names} is a ${quality} triad on ${root.name}: chord ${
+    options: shuffle(kindOptions).map((type) => ({ id: type.id, label: type.label })),
+    feedbackText: `${names} is a ${qualityLabel.toLowerCase()} on ${root.name}: chord ${
       romanNumerals[degree]
     } in ${key.name}.`,
     metaLine: `${key.name} · ${CLEFS[clef].name} clef`,
     directionLabel: 'Chord',
     staffHint: 'Read the chord',
-    staffAria: `Music staff with a three-note chord in ${clefName} clef, key of ${key.name}.`,
+    staffAria: `Music staff with a ${
+      kind === 'seventh' ? 'four-note' : 'three-note'
+    } chord in ${clefName} clef, key of ${key.name}.`,
   };
 }
 
@@ -906,8 +1031,8 @@ export function weakSpotLabel(category: CategoryId, id: string): string {
       return interval ? `${interval.short} · ${interval.name}` : id;
     }
     case 'chords': {
-      const triad = TRIAD_TYPES.find((type) => type.id === id);
-      return triad ? triad.label : id;
+      const chord = CHORD_TYPES.find((type) => type.id === id);
+      return chord ? chord.label : id;
     }
     case 'key-signatures': {
       const key = ALL_KEYS.find((item) => item.id === id);
