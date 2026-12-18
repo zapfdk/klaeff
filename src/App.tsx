@@ -143,7 +143,7 @@ function loadSettings(): Settings {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) return freshDefaultSettings();
 
-    const parsed = JSON.parse(raw) as Partial<Settings> & { staffOnly?: boolean };
+    const parsed = JSON.parse(raw) as Partial<Settings>;
     const category: CategoryId =
       typeof parsed.category === 'string' && CATEGORIES.some((item) => item.id === parsed.category)
         ? (parsed.category as CategoryId)
@@ -189,6 +189,16 @@ function loadSettings(): Settings {
       typeof parsed.rhythmClick === 'boolean' ? parsed.rhythmClick : DEFAULT_SETTINGS.rhythmClick;
     const rhythmSwing =
       typeof parsed.rhythmSwing === 'boolean' ? parsed.rhythmSwing : DEFAULT_SETTINGS.rhythmSwing;
+    const rawFretStart = Number(parsed.fretboardStart);
+    const rawFretEnd = Number(parsed.fretboardEnd);
+    const fretboardStart =
+      Number.isInteger(rawFretStart) && rawFretStart >= 0 && rawFretStart <= 11
+        ? rawFretStart
+        : DEFAULT_SETTINGS.fretboardStart;
+    const fretboardEnd =
+      Number.isInteger(rawFretEnd) && rawFretEnd > fretboardStart && rawFretEnd <= 12
+        ? rawFretEnd
+        : Math.min(12, fretboardStart + 5);
 
     return {
       category,
@@ -204,11 +214,7 @@ function loadSettings(): Settings {
         parsed.maxLedgerLines >= 0 &&
         parsed.maxLedgerLines <= MAX_LEDGER_LINES
           ? parsed.maxLedgerLines
-          : typeof parsed.staffOnly === 'boolean'
-            ? parsed.staffOnly
-              ? 0
-              : 2
-            : DEFAULT_SETTINGS.maxLedgerLines,
+          : DEFAULT_SETTINGS.maxLedgerLines,
       noteAccidentals:
         typeof parsed.noteAccidentals === 'boolean'
           ? parsed.noteAccidentals
@@ -217,6 +223,8 @@ function loadSettings(): Settings {
         parsed.noteInput === 'piano' || parsed.noteInput === 'fretboard'
           ? parsed.noteInput
           : DEFAULT_SETTINGS.noteInput,
+      fretboardStart,
+      fretboardEnd,
       autoPlay: typeof parsed.autoPlay === 'boolean' ? parsed.autoPlay : DEFAULT_SETTINGS.autoPlay,
       rhythmLevel,
       rhythmBpm,
@@ -545,6 +553,22 @@ export default function App() {
     if (mode === settings.noteInput) return;
     // Switch the input method without replacing the current note.
     applySettings({ noteInput: mode }, false);
+  }
+
+  function handleFretboardStartChange(start: number) {
+    const nextStart = Math.max(0, Math.min(11, Math.floor(start)));
+    // Keep the same number of frets in view when the section moves.
+    const span = Math.max(1, settings.fretboardEnd - settings.fretboardStart);
+    const nextEnd = Math.min(12, nextStart + span);
+    if (nextStart === settings.fretboardStart && nextEnd === settings.fretboardEnd) return;
+    // Change the fretboard view without replacing the current note.
+    applySettings({ fretboardStart: nextStart, fretboardEnd: nextEnd }, false);
+  }
+
+  function handleFretboardEndChange(end: number) {
+    const nextEnd = Math.max(settings.fretboardStart + 1, Math.min(12, Math.floor(end)));
+    if (nextEnd === settings.fretboardEnd) return;
+    applySettings({ fretboardEnd: nextEnd }, false);
   }
 
   function handleAutoPlayChange(value: boolean) {
@@ -955,6 +979,10 @@ export default function App() {
                 typedPrefix={typedPrefix}
                 noteInput={settings.noteInput}
                 onNoteInputChange={handleNoteInputChange}
+                fretboardStart={settings.fretboardStart}
+                fretboardEnd={settings.fretboardEnd}
+                onFretboardStartChange={handleFretboardStartChange}
+                onFretboardEndChange={handleFretboardEndChange}
                 soundOn={soundOn}
                 rhythmBpm={settings.rhythmBpm}
                 rhythmClick={settings.rhythmClick}
@@ -1016,7 +1044,7 @@ export default function App() {
               onPresetChange={handlePresetChange}
               onToggleInterval={handleToggleInterval}
               onDirectionChange={handleDirectionChange}
-                              onMaxLedgerLinesChange={handleMaxLedgerLinesChange}
+              onMaxLedgerLinesChange={handleMaxLedgerLinesChange}
               onNoteAccidentalsChange={handleNoteAccidentalsChange}
               onAutoPlayChange={handleAutoPlayChange}
               onRhythmLevelChange={handleRhythmLevelChange}
@@ -1026,6 +1054,20 @@ export default function App() {
               onRhythmSwingChange={handleRhythmSwingChange}
             />
           </div>
+
+          <footer className="legal-footnote">
+            <p>
+              Piano sound: Salamander Grand Piano by Alexander Holm,{' '}
+              <a
+                href="https://creativecommons.org/licenses/by/3.0/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                CC BY 3.0
+              </a>
+              .
+            </p>
+          </footer>
         </main>
       </div>
 

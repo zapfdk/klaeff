@@ -606,6 +606,13 @@ select:focus-visible {
   color: var(--accent-dark);
 }
 
+.meta-chip.is-key-mode {
+  color: var(--accent-dark);
+  font-weight: 700;
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
 .ghost-button {
   display: inline-flex;
   align-items: center;
@@ -649,6 +656,28 @@ select:focus-visible {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 999px;
+}
+
+.legal-footnote {
+  margin: 18px 0 4px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.legal-footnote p {
+  margin: 0;
+}
+
+.legal-footnote a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.legal-footnote a:hover {
+  color: var(--accent-dark);
 }
 
 .staff-card {
@@ -946,71 +975,206 @@ kbd {
   border-radius: 14px;
 }
 
-.fret-row {
-  display: grid;
-  grid-template-columns: 20px repeat(6, minmax(0, 1fr));
-  gap: 3px;
+.fretboard-controls {
+  display: flex;
   align-items: center;
-  margin-top: 3px;
+  gap: 6px;
+  margin: 0 0 8px 2px;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
-.fret-row.fret-header {
-  margin-top: 0;
+.fretboard-controls-label {
+  margin-right: 2px;
 }
 
-.fret-string-label,
-.fret-number {
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.fret-cell {
-  min-height: 34px;
-  padding: 2px;
+.fretboard-controls select {
+  padding: 4px 6px;
   color: var(--ink);
-  font-size: 11px;
-  font-weight: 700;
-  background: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--card);
   border: 1px solid var(--line);
   border-radius: 7px;
   cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    opacity 0.15s ease;
 }
 
-.fret-cell.is-open {
-  background: var(--card);
-  border-style: dashed;
+.fretboard-scroll {
+  overflow-x: auto;
+  border-radius: 10px;
+}
+
+.fretboard {
+  --fret-count: 6;
+  padding: 6px 8px 8px;
+  background: linear-gradient(180deg, #332014, #27170e);
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.fret-header {
+  display: flex;
+  margin-bottom: 4px;
+}
+
+.fret-corner {
+  flex: 0 0 18px;
+  width: 18px;
+}
+
+.fret-numbers {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(var(--fret-count), minmax(0, 1fr));
+}
+
+.fret-numbers span {
+  color: rgba(240, 226, 202, 0.65);
+  font-size: 9px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.fretboard-body {
+  display: flex;
+}
+
+.fret-string-labels {
+  display: flex;
+  flex: 0 0 18px;
+  flex-direction: column;
+  width: 18px;
+}
+
+.fret-string-labels span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  color: rgba(240, 226, 202, 0.7);
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.fretboard-board {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 235, 210, 0.035) 0 1px, transparent 1px 7px),
+    linear-gradient(180deg, #6b4429 0%, #59351f 45%, #482a18 100%);
+  border-radius: 4px;
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(20, 10, 5, 0.45),
+    0 2px 4px rgba(0, 0, 0, 0.25);
+}
+
+.fret-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.fret-nut {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  width: 5px;
+  background: linear-gradient(90deg, #cbb78f, #f0e4c8 45%, #b8a47c);
+  box-shadow: 1px 0 2px rgba(0, 0, 0, 0.4);
+}
+
+.fret-wire {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 2px;
+  margin-left: -1px;
+  background: linear-gradient(90deg, rgba(120, 110, 92, 0.9), #e3dbc8 45%, #9d937e);
+  opacity: 0.85;
+}
+
+.fret-string {
+  position: absolute;
+  right: 0;
+  left: 0;
+  z-index: 2;
+  background: linear-gradient(180deg, #8a7f6c, #f4ecda 40%, #b5a88e 60%, #6e6352);
+  border-radius: 999px;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.5);
+  transform: translateY(-50%);
+}
+
+.fret-inlay {
+  position: absolute;
+  z-index: 0;
+  width: 9px;
+  height: 9px;
+  background: radial-gradient(circle at 35% 30%, #fffaf0, #e6d8bf 55%, #b7a385);
+  border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+  opacity: 0.9;
+  transform: translate(-50%, -50%);
+}
+
+.fret-grid {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+}
+
+.fret-row {
+  display: grid;
+  grid-template-columns: repeat(var(--fret-count), minmax(0, 1fr));
+}
+
+.fret-cell {
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s ease;
 }
 
 .fret-cell:disabled {
   cursor: default;
 }
 
+.fret-cell.is-disabled {
+  background: rgba(18, 9, 4, 0.38);
+}
+
 .fret-cell:not(:disabled):hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  background: rgba(255, 245, 230, 0.16);
 }
 
 .fret-cell.is-correct {
-  color: #fff;
-  background: var(--green);
-  border-color: var(--green);
+  background: rgba(47, 125, 91, 0.9);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
 
 .fret-cell.is-wrong {
-  color: #fff;
-  background: var(--red);
-  border-color: var(--red);
+  background: rgba(194, 75, 58, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
 }
 
-.fret-cell.is-dimmed,
-.fret-cell.is-disabled {
-  opacity: 0.4;
+.fret-cell.is-dimmed {
+  background: rgba(20, 10, 4, 0.2);
+}
+
+.fret-cell:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .option-button {
@@ -2138,21 +2302,26 @@ kbd {
     font-size: 9px;
   }
 
-  .fret-row {
-    grid-template-columns: 16px repeat(6, minmax(0, 1fr));
-    gap: 2px;
-    margin-top: 2px;
+  .fret-cell,
+  .fret-string-labels span {
+    height: 28px;
   }
 
-  .fret-cell {
-    min-height: 28px;
-    font-size: 10px;
-    border-radius: 6px;
-  }
-
-  .fret-string-label,
-  .fret-number {
+  .fret-string-labels span {
     font-size: 9px;
+  }
+
+  .fret-numbers span {
+    font-size: 8.5px;
+  }
+
+  .fretboard-controls {
+    font-size: 10.5px;
+  }
+
+  .fretboard-controls select {
+    padding: 3px 5px;
+    font-size: 10.5px;
   }
 
   .settings-panel {
@@ -2217,9 +2386,9 @@ kbd {
     font-size: 8px;
   }
 
-  .fret-cell {
-    min-height: 26px;
-    font-size: 9.5px;
+  .fret-cell,
+  .fret-string-labels span {
+    height: 26px;
   }
 
   .play-row {

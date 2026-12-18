@@ -1,3 +1,4 @@
+import { Fragment, type CSSProperties } from 'react';
 import type { NoteQuestion } from '../music/exercises';
 import type { AnswerStatus } from './ExerciseCard';
 
@@ -114,48 +115,161 @@ const STRINGS = [
   { name: 'A', pc: 9 },
   { name: 'E', pc: 4 },
 ];
-const FRETS = [0, 1, 2, 3, 4, 5];
+// String thickness in pixels, thin high string first.
+const STRING_THICKNESS = [1, 1.3, 1.6, 1.9, 2.3, 2.7];
+const INLAY_FRETS = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
+const FIRST_FRET_OPTIONS = Array.from({ length: 12 }, (_, index) => index);
 
-export function FretboardInput({ question, selected, status, onAnswer }: NoteInputProps) {
+interface FretboardInputProps extends NoteInputProps {
+  fretStart?: number;
+  fretEnd?: number;
+  onFretStartChange?: (fret: number) => void;
+  onFretEndChange?: (fret: number) => void;
+}
+
+export function FretboardInput({
+  question,
+  selected,
+  status,
+  onAnswer,
+  fretStart = 0,
+  fretEnd = 5,
+  onFretStartChange,
+  onFretEndChange,
+}: FretboardInputProps) {
   const locked = status !== 'idle';
+  const start = Math.max(0, Math.min(11, fretStart));
+  const end = Math.max(start + 1, Math.min(12, fretEnd));
+  const frets = Array.from({ length: end - start + 1 }, (_, index) => start + index);
+  const lastFretOptions = Array.from({ length: 12 - start }, (_, index) => start + 1 + index);
+  const showNut = start === 0;
 
   return (
     <div className="fretboard-input" role="group" aria-label="Guitar fretboard">
-      <div className="fret-row fret-header" aria-hidden="true">
-        <span className="fret-string-label" />
-        {FRETS.map((fret) => (
-          <span key={fret} className="fret-number">
-            {fret}
-          </span>
-        ))}
-      </div>
-
-      {STRINGS.map((string, stringIndex) => (
-        <div className="fret-row" key={stringIndex}>
-          <span className="fret-string-label" aria-hidden="true">
-            {string.name}
-          </span>
-          {FRETS.map((fret) => {
-            const pc = (string.pc + fret) % 12;
-            const option = optionForPitchClass(question, pc);
-            const label = option?.label ?? SHARP_NAMES[pc];
-            const cls = stateClass(option?.id ?? null, question, selected, status);
-            return (
-              <button
-                key={fret}
-                type="button"
-                className={`fret-cell ${fret === 0 ? 'is-open' : ''} ${cls}`}
-                disabled={!option || locked}
-                onClick={() => option && onAnswer(option.id)}
-                aria-label={`String ${string.name}, fret ${fret}: ${label}`}
-                title={`String ${string.name}, fret ${fret}: ${label}`}
-              >
-                {label}
-              </button>
-            );
-          })}
+      {onFretStartChange && onFretEndChange && (
+        <div className="fretboard-controls">
+          <span className="fretboard-controls-label">Frets</span>
+          <select
+            aria-label="First fret"
+            value={start}
+            onChange={(event) => onFretStartChange(Number(event.target.value))}
+          >
+            {FIRST_FRET_OPTIONS.map((fret) => (
+              <option key={fret} value={fret}>
+                {fret}
+              </option>
+            ))}
+          </select>
+          <span>to</span>
+          <select
+            aria-label="Last fret"
+            value={end}
+            onChange={(event) => onFretEndChange(Number(event.target.value))}
+          >
+            {lastFretOptions.map((fret) => (
+              <option key={fret} value={fret}>
+                {fret}
+              </option>
+            ))}
+          </select>
         </div>
-      ))}
+      )}
+
+      <div className="fretboard-scroll">
+        <div
+          className="fretboard"
+          style={
+            {
+              '--fret-count': frets.length,
+              minWidth: `${34 + frets.length * 34}px`,
+            } as CSSProperties
+          }
+        >
+          <div className="fret-header" aria-hidden="true">
+            <span className="fret-corner" />
+            <div className="fret-numbers">
+              {frets.map((fret) => (
+                <span key={fret}>{fret}</span>
+              ))}
+            </div>
+          </div>
+
+          <div className="fretboard-body">
+            <div className="fret-string-labels" aria-hidden="true">
+              {STRINGS.map((string, stringIndex) => (
+                <span key={stringIndex}>{string.name}</span>
+              ))}
+            </div>
+
+            <div className={`fretboard-board ${showNut ? 'has-nut' : ''}`}>
+              <div className="fret-overlay" aria-hidden="true">
+                {showNut && <span className="fret-nut" />}
+                {frets.map((fret, index) =>
+                  index === 0 ? null : (
+                    <span
+                      key={`wire-${fret}`}
+                      className="fret-wire"
+                      style={{ left: `${(index / frets.length) * 100}%` }}
+                    />
+                  ),
+                )}
+                {STRINGS.map((string, index) => (
+                  <span
+                    key={`string-${string.name}-${index}`}
+                    className="fret-string"
+                    style={{
+                      top: `${((index + 0.5) / STRINGS.length) * 100}%`,
+                      height: `${STRING_THICKNESS[index]}px`,
+                    }}
+                  />
+                ))}
+                {frets.map((fret) => {
+                  if (!INLAY_FRETS.includes(fret)) return null;
+                  const left = `${((fret - start + 0.5) / frets.length) * 100}%`;
+                  if (fret === 12 || fret === 24) {
+                    return (
+                      <Fragment key={`inlay-${fret}`}>
+                        <span className="fret-inlay" style={{ left, top: '33.33%' }} />
+                        <span className="fret-inlay" style={{ left, top: '66.67%' }} />
+                      </Fragment>
+                    );
+                  }
+                  return (
+                    <span
+                      key={`inlay-${fret}`}
+                      className="fret-inlay"
+                      style={{ left, top: '50%' }}
+                    />
+                  );
+                })}
+              </div>
+
+              <div className="fret-grid">
+                {STRINGS.map((string, stringIndex) => (
+                  <div className="fret-row" key={stringIndex}>
+                    {frets.map((fret) => {
+                      const pc = (string.pc + fret) % 12;
+                      const option = optionForPitchClass(question, pc);
+                      const label = option?.label ?? SHARP_NAMES[pc];
+                      const cls = stateClass(option?.id ?? null, question, selected, status);
+                      return (
+                        <button
+                          key={fret}
+                          type="button"
+                          className={`fret-cell ${cls}`}
+                          disabled={!option || locked}
+                          onClick={() => option && onAnswer(option.id)}
+                          aria-label={`String ${string.name}, fret ${fret}: ${label}`}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

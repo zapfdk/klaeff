@@ -32,6 +32,10 @@ interface ExerciseCardProps {
   typedPrefix?: string | null;
   noteInput?: NoteInputMode;
   onNoteInputChange?: (mode: NoteInputMode) => void;
+  fretboardStart?: number;
+  fretboardEnd?: number;
+  onFretboardStartChange?: (fret: number) => void;
+  onFretboardEndChange?: (fret: number) => void;
   soundOn: boolean;
   rhythmBpm: number;
   rhythmClick: boolean;
@@ -72,6 +76,10 @@ export function ExerciseCard({
   typedPrefix = null,
   noteInput = 'buttons',
   onNoteInputChange,
+  fretboardStart = 0,
+  fretboardEnd = 5,
+  onFretboardStartChange,
+  onFretboardEndChange,
   soundOn,
   rhythmBpm,
   rhythmClick,
@@ -128,10 +136,16 @@ export function ExerciseCard({
             </>
           )}
           {question.category === 'key-signatures' && (
-            <span className="meta-chip">
-              <ClefTreble size={14} aria-hidden="true" />
-              Treble clef
-            </span>
+            <>
+              <span className="meta-chip is-key-mode">
+                <KeyRound size={14} aria-hidden="true" />
+                {question.key.mode === 'minor' ? 'Minor key' : 'Major key'}
+              </span>
+              <span className="meta-chip">
+                <ClefTreble size={14} aria-hidden="true" />
+                Treble clef
+              </span>
+            </>
           )}
           <button type="button" className="ghost-button" onClick={onSkip}>
             <RefreshCw size={15} aria-hidden="true" />
@@ -193,7 +207,11 @@ export function ExerciseCard({
       ) : (
       <div className="answer-section">
         <div className="answer-heading">
-          <h3>Choose the answer</h3>
+          <h3>
+            {question.category === 'key-signatures'
+              ? `Choose the ${question.key.mode} key`
+              : 'Choose the answer'}
+          </h3>
           <span>
             {answered
               ? 'Answer locked'
@@ -232,6 +250,10 @@ export function ExerciseCard({
             selected={selected}
             status={status}
             onAnswer={onAnswer}
+            fretStart={fretboardStart}
+            fretEnd={fretboardEnd}
+            onFretStartChange={onFretboardStartChange}
+            onFretEndChange={onFretboardEndChange}
           />
         ) : (
         <div

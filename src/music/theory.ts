@@ -38,6 +38,9 @@ export interface Settings {
   maxLedgerLines: number;
   noteAccidentals: boolean;
   noteInput: NoteInputMode;
+  // First and last fret shown on the guitar fretboard input.
+  fretboardStart: number;
+  fretboardEnd: number;
   autoPlay: boolean;
   rhythmLevel: RhythmLevel;
   rhythmBpm: number;
@@ -221,9 +224,11 @@ export const DEFAULT_SETTINGS: Settings = {
   clef: 'treble',
   intervals: [...PRESETS.common],
   direction: 'mixed',
-  maxLedgerLines: 0,
+  maxLedgerLines: 2,
   noteAccidentals: true,
   noteInput: 'buttons',
+  fretboardStart: 0,
+  fretboardEnd: 5,
   autoPlay: false,
   rhythmLevel: 1,
   rhythmBpm: 80,
