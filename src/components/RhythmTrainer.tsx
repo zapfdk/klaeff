@@ -276,12 +276,6 @@ export function RhythmTrainer({
             Count-in at {bpm} beats per minute. Get ready to tap.
           </p>
           <BeatRow count={countInBeats} active={beat} />
-          <div className="rhythm-controls">
-            <button type="button" className="play-button secondary" onClick={stop}>
-              <Square size={14} fill="currentColor" aria-hidden="true" />
-              Stop
-            </button>
-          </div>
         </>
       )}
 
@@ -292,29 +286,34 @@ export function RhythmTrainer({
             {tapCount} of {expectedTaps} taps.
           </p>
           <BeatRow count={beatsPerBar} active={beat} />
-          <button
-            ref={tapButtonRef}
-            type="button"
-            className="tap-pad"
-            onClick={tap}
-            onKeyDown={(event) => {
-              if (event.code === 'Space' || event.key === ' ') {
-                if (event.repeat) return;
-                event.preventDefault();
-                tap();
-              }
-            }}
-          >
-            <span>Tap</span>
-            <kbd>Space</kbd>
-          </button>
-          <div className="rhythm-controls">
-            <button type="button" className="play-button secondary" onClick={stop}>
-              <Square size={14} fill="currentColor" aria-hidden="true" />
-              Stop
-            </button>
-          </div>
         </>
+      )}
+
+      <button
+        ref={tapButtonRef}
+        type="button"
+        className="tap-pad"
+        disabled={phase !== 'recording'}
+        onClick={tap}
+        onKeyDown={(event) => {
+          if (event.code === 'Space' || event.key === ' ') {
+            if (event.repeat) return;
+            event.preventDefault();
+            tap();
+          }
+        }}
+      >
+        <span>Tap</span>
+        <kbd>Space</kbd>
+      </button>
+
+      {(phase === 'counting' || phase === 'recording') && (
+        <div className="rhythm-controls">
+          <button type="button" className="play-button secondary" onClick={stop}>
+            <Square size={14} fill="currentColor" aria-hidden="true" />
+            Stop
+          </button>
+        </div>
       )}
 
       {phase === 'done' && (

@@ -1828,6 +1828,18 @@ kbd {
   transform: scale(0.985);
 }
 
+.tap-pad:disabled {
+  cursor: default;
+  opacity: 0.4;
+  box-shadow: none;
+}
+
+.tap-pad:disabled:hover,
+.tap-pad:disabled:active {
+  background: var(--ink);
+  transform: none;
+}
+
 .tap-pad kbd {
   color: #f4efe5;
   background: rgba(255, 255, 255, 0.14);
