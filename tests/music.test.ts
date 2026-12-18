@@ -8,6 +8,7 @@ import {
   MINOR_KEYS,
   accidentalSymbol,
   getKey,
+  guitarPlayableMidis,
   keysForFlavor,
   ledgerRange,
   makeNote,
@@ -393,6 +394,37 @@ describe('ledger line range', () => {
           const question = generateQuestion(config) as NoteQuestion;
           expect(question.note.midi).toBeGreaterThanOrEqual(range.low);
           expect(question.note.midi).toBeLessThanOrEqual(range.high);
+        }
+      }
+    }
+  });
+});
+
+describe('fretboard exact octave', () => {
+  it('uses guitar 8vb and picks notes with a visible spot in the fret section', () => {
+    const sections: [number, number][] = [
+      [0, 5],
+      [5, 10],
+      [7, 12],
+      [11, 12],
+    ];
+    for (const [start, end] of sections) {
+      const playable = guitarPlayableMidis(start, end);
+      for (const clef of ['treble', 'bass'] as const) {
+        const config = settings({
+          category: 'note-reading',
+          clef,
+          keyMode: 'random',
+          keyFlavor: 'both',
+          noteInput: 'fretboard',
+          noteOctave: true,
+          fretboardStart: start,
+          fretboardEnd: end,
+        });
+        for (let i = 0; i < 40; i += 1) {
+          const question = generateQuestion(config) as NoteQuestion;
+          // Guitar sounds an octave lower than the written note on the staff.
+          expect(playable.has(question.note.midi - 12)).toBe(true);
         }
       }
     }

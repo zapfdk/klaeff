@@ -1,5 +1,6 @@
-import { Fragment, type CSSProperties } from 'react';
+import { Fragment, useEffect, useRef, type CSSProperties } from 'react';
 import type { NoteQuestion } from '../music/exercises';
+import { GUITAR_STRINGS, ledgerRange } from '../music/theory';
 import type { AnswerStatus } from './ExerciseCard';
 
 interface NoteInputProps {
@@ -11,6 +12,8 @@ interface NoteInputProps {
 
 const LETTER_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const SHARP_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+const NATURAL_WHITE_PCS = [0, 2, 4, 5, 7, 9, 11];
+const BLACK_AFTER_WHITE = [0, 2, 5, 7, 9];
 
 // The same note name can be spelled as a sharp or a flat. Find the answer
 // option that matches a pitch class, or null when this note is not an option.
@@ -26,16 +29,21 @@ function optionForPitchClass(question: NoteQuestion, pc: number) {
 }
 
 function stateClass(
-  optionId: string | null,
-  question: NoteQuestion,
+  answerId: string | null,
+  correctId: string,
   selected: string | null,
   status: AnswerStatus,
 ): string {
-  if (!optionId) return 'is-disabled';
+  if (!answerId) return 'is-disabled';
   if (status === 'idle') return '';
-  if (optionId === question.correctId) return 'is-correct';
-  if (optionId === selected) return 'is-wrong';
+  if (answerId === correctId) return 'is-correct';
+  if (answerId === selected) return 'is-wrong';
   return 'is-dimmed';
+}
+
+function midiDisplay(option: { label: string } | null, pc: number, midi: number): string {
+  const label = option?.label ?? SHARP_NAMES[pc];
+  return `${label}${Math.floor(midi / 12) - 1}`;
 }
 
 const WHITE_KEYS = [
@@ -57,70 +65,164 @@ const BLACK_KEYS = [
   { pc: 10, boundary: 6 },
 ];
 
-export function PianoInput({ question, selected, status, onAnswer }: NoteInputProps) {
+interface PianoInputProps extends NoteInputProps {
+  octaveRequired?: boolean;
+  maxLedgerLines?: number;
+}
+
+export function PianoInput({
+  question,
+  selected,
+  status,
+  onAnswer,
+  octaveRequired = false,
+  maxLedgerLines = 2,
+}: PianoInputProps) {
   const locked = status !== 'idle';
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!octaveRequired) return;
+    const el = scrollRef.current;
+    // Start in the middle of the keyboard so both sides are close to reach.
+    if (el) el.scrollLeft = Math.max(0, (el.scrollWidth - el.clientWidth) / 2);
+  }, [octaveRequired, question.id, question.clef]);
+
+  if (!octaveRequired) {
+    return (
+      <div className="piano-input" role="group" aria-label="Piano keyboard">
+        <div className="piano">
+          {WHITE_KEYS.map((key) => {
+            const option = optionForPitchClass(question, key.pc);
+            const label = option?.label ?? key.letter;
+            const cls = stateClass(option?.id ?? null, question.correctId, selected, status);
+            return (
+              <button
+                key={key.pc}
+                type="button"
+                className={`piano-key white ${cls}`}
+                disabled={!option || locked}
+                onClick={() => option && onAnswer(option.id)}
+                aria-label={`${label} piano key`}
+                title={label}
+              >
+                <span>{label}</span>
+              </button>
+            );
+          })}
+
+          {BLACK_KEYS.map((key) => {
+            const option = optionForPitchClass(question, key.pc);
+            const label = option?.label ?? SHARP_NAMES[key.pc];
+            const cls = stateClass(option?.id ?? null, question.correctId, selected, status);
+            return (
+              <button
+                key={key.pc}
+                type="button"
+                className={`piano-key black ${cls}`}
+                style={{ left: `${(key.boundary / WHITE_KEYS.length) * 100}%` }}
+                disabled={!option || locked}
+                onClick={() => option && onAnswer(option.id)}
+                aria-label={`${label} piano key`}
+                title={label}
+              >
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  const range = ledgerRange(question.clef, maxLedgerLines);
+  const whites: {
+    midi: number;
+    pc: number;
+    answerId: string | null;
+    display: string;
+  }[] = [];
+  for (let midi = range.low; midi <= range.high; midi += 1) {
+    const pc = ((midi % 12) + 12) % 12;
+    if (!NATURAL_WHITE_PCS.includes(pc)) continue;
+    const option = optionForPitchClass(question, pc);
+    const display = midiDisplay(option, pc, midi);
+    whites.push({ midi, pc, answerId: option ? display : null, display });
+  }
+
+  const blacks: {
+    midi: number;
+    boundary: number;
+    answerId: string | null;
+    display: string;
+  }[] = [];
+  whites.forEach((white, index) => {
+    if (!BLACK_AFTER_WHITE.includes(white.pc)) return;
+    const midi = white.midi + 1;
+    if (midi > range.high) return;
+    const pc = midi % 12;
+    const option = optionForPitchClass(question, pc);
+    const display = midiDisplay(option, pc, midi);
+    blacks.push({ midi, boundary: index + 1, answerId: option ? display : null, display });
+  });
 
   return (
     <div className="piano-input" role="group" aria-label="Piano keyboard">
-      <div className="piano">
-        {WHITE_KEYS.map((key) => {
-          const option = optionForPitchClass(question, key.pc);
-          const label = option?.label ?? key.letter;
-          const cls = stateClass(option?.id ?? null, question, selected, status);
-          return (
-            <button
-              key={key.pc}
-              type="button"
-              className={`piano-key white ${cls}`}
-              disabled={!option || locked}
-              onClick={() => option && onAnswer(option.id)}
-              aria-label={`${label} piano key`}
-              title={label}
-            >
-              <span>{label}</span>
-            </button>
-          );
-        })}
+      <div className="piano-scroll" ref={scrollRef}>
+        <div
+          className="piano wide"
+          style={{ minWidth: `${whites.length * 30}px` }}
+        >
+          {whites.map((key) => {
+            const cls = stateClass(key.answerId, question.note.display, selected, status);
+            return (
+              <button
+                key={key.midi}
+                type="button"
+                className={`piano-key white ${cls}`}
+                disabled={!key.answerId || locked}
+                onClick={() => key.answerId && onAnswer(key.answerId)}
+                aria-label={`${key.display} piano key`}
+                title={key.display}
+              >
+                <span>{key.display}</span>
+              </button>
+            );
+          })}
 
-        {BLACK_KEYS.map((key) => {
-          const option = optionForPitchClass(question, key.pc);
-          const label = option?.label ?? SHARP_NAMES[key.pc];
-          const cls = stateClass(option?.id ?? null, question, selected, status);
-          return (
-            <button
-              key={key.pc}
-              type="button"
-              className={`piano-key black ${cls}`}
-              style={{ left: `${(key.boundary / WHITE_KEYS.length) * 100}%` }}
-              disabled={!option || locked}
-              onClick={() => option && onAnswer(option.id)}
-              aria-label={`${label} piano key`}
-              title={label}
-            >
-              <span>{label}</span>
-            </button>
-          );
-        })}
+          {blacks.map((key) => {
+            const cls = stateClass(key.answerId, question.note.display, selected, status);
+            return (
+              <button
+                key={key.midi}
+                type="button"
+                className={`piano-key black ${cls}`}
+                style={{
+                  left: `${(key.boundary / whites.length) * 100}%`,
+                  width: `${(100 / whites.length) * 0.62}%`,
+                }}
+                disabled={!key.answerId || locked}
+                onClick={() => key.answerId && onAnswer(key.answerId)}
+                aria-label={`${key.display} piano key`}
+                title={key.display}
+              >
+                <span>{key.display}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
 }
 
-// Standard guitar tuning, high string first, as in a chord diagram.
-const STRINGS = [
-  { name: 'e', pc: 4 },
-  { name: 'B', pc: 11 },
-  { name: 'G', pc: 7 },
-  { name: 'D', pc: 2 },
-  { name: 'A', pc: 9 },
-  { name: 'E', pc: 4 },
-];
 // String thickness in pixels, thin high string first.
 const STRING_THICKNESS = [1, 1.3, 1.6, 1.9, 2.3, 2.7];
 const INLAY_FRETS = [3, 5, 7, 9, 12, 15, 17, 19, 21, 24];
 const FIRST_FRET_OPTIONS = Array.from({ length: 12 }, (_, index) => index);
 
 interface FretboardInputProps extends NoteInputProps {
+  octaveRequired?: boolean;
   fretStart?: number;
   fretEnd?: number;
   onFretStartChange?: (fret: number) => void;
@@ -132,6 +234,7 @@ export function FretboardInput({
   selected,
   status,
   onAnswer,
+  octaveRequired = false,
   fretStart = 0,
   fretEnd = 5,
   onFretStartChange,
@@ -143,6 +246,7 @@ export function FretboardInput({
   const frets = Array.from({ length: end - start + 1 }, (_, index) => start + index);
   const lastFretOptions = Array.from({ length: 12 - start }, (_, index) => start + 1 + index);
   const showNut = start === 0;
+  const correctId = octaveRequired ? question.note.display : question.correctId;
 
   return (
     <div className="fretboard-input" role="group" aria-label="Guitar fretboard">
@@ -196,7 +300,7 @@ export function FretboardInput({
 
           <div className="fretboard-body">
             <div className="fret-string-labels" aria-hidden="true">
-              {STRINGS.map((string, stringIndex) => (
+              {GUITAR_STRINGS.map((string, stringIndex) => (
                 <span key={stringIndex}>{string.name}</span>
               ))}
             </div>
@@ -213,12 +317,12 @@ export function FretboardInput({
                     />
                   ),
                 )}
-                {STRINGS.map((string, index) => (
+                {GUITAR_STRINGS.map((string, index) => (
                   <span
                     key={`string-${string.name}-${index}`}
                     className="fret-string"
                     style={{
-                      top: `${((index + 0.5) / STRINGS.length) * 100}%`,
+                      top: `${((index + 0.5) / GUITAR_STRINGS.length) * 100}%`,
                       height: `${STRING_THICKNESS[index]}px`,
                     }}
                   />
@@ -245,21 +349,29 @@ export function FretboardInput({
               </div>
 
               <div className="fret-grid">
-                {STRINGS.map((string, stringIndex) => (
+                {GUITAR_STRINGS.map((string, stringIndex) => (
                   <div className="fret-row" key={stringIndex}>
                     {frets.map((fret) => {
-                      const pc = (string.pc + fret) % 12;
+                      // Guitar is written an octave higher than it sounds.
+                      const soundingMidi = string.openMidi + fret;
+                      const writtenMidi = soundingMidi + 12;
+                      const pc = ((writtenMidi % 12) + 12) % 12;
                       const option = optionForPitchClass(question, pc);
+                      const writtenOctave = Math.floor(writtenMidi / 12) - 1;
                       const label = option?.label ?? SHARP_NAMES[pc];
-                      const cls = stateClass(option?.id ?? null, question, selected, status);
+                      const display = `${label}${writtenOctave}`;
+                      const answerId = option ? (octaveRequired ? display : option.id) : null;
+                      const cls = stateClass(answerId, correctId, selected, status);
                       return (
                         <button
                           key={fret}
                           type="button"
                           className={`fret-cell ${cls}`}
-                          disabled={!option || locked}
-                          onClick={() => option && onAnswer(option.id)}
-                          aria-label={`String ${string.name}, fret ${fret}: ${label}`}
+                          disabled={!answerId || locked}
+                          onClick={() => answerId && onAnswer(answerId)}
+                          aria-label={`String ${string.name}, fret ${fret}: ${
+                            octaveRequired ? display : label
+                          }`}
                         />
                       );
                     })}

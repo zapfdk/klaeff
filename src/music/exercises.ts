@@ -11,6 +11,7 @@ import {
   PRESETS,
   accidentalSymbol,
   getKey,
+  guitarPlayableMidis,
   keysForFlavor,
   ledgerRange,
   makeNote,
@@ -527,8 +528,18 @@ function generateNoteQuestion(
   const key = pickKey(settings, previous, settings.keyFlavor);
   const clef = pickClef(settings, previous);
 
-  const collect = (low: number, high: number) =>
+  const rawCollect = (low: number, high: number) =>
     settings.noteAccidentals ? readingNotes(key, low, high) : notesInKey(key, low, high);
+  // Guitar sounds an octave below written pitch, so with exact octave answers the
+  // note must have a spot on the fretboard an octave lower than the written note.
+  const playable =
+    settings.noteInput === 'fretboard' && settings.noteOctave
+      ? guitarPlayableMidis(settings.fretboardStart, settings.fretboardEnd)
+      : null;
+  const collect = (low: number, high: number) => {
+    const found = rawCollect(low, high);
+    return playable ? found.filter((note) => playable.has(note.midi - 12)) : found;
+  };
   let candidates = collect(
     rangeFor(clef, settings.maxLedgerLines).low,
     rangeFor(clef, settings.maxLedgerLines).high,
@@ -537,7 +548,7 @@ function generateNoteQuestion(
     const wide = rangeFor(clef, MAX_LEDGER_LINES);
     candidates = collect(wide.low, wide.high);
   }
-  if (candidates.length === 0) candidates = collect(0, 127);
+  if (candidates.length === 0) candidates = rawCollect(0, 127);
 
   let note = pick(candidates);
   if (previous && candidates.length > 1) {

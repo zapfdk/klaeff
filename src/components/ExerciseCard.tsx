@@ -32,6 +32,9 @@ interface ExerciseCardProps {
   typedPrefix?: string | null;
   noteInput?: NoteInputMode;
   onNoteInputChange?: (mode: NoteInputMode) => void;
+  octaveRequired?: boolean;
+  onOctaveChange?: (value: boolean) => void;
+  maxLedgerLines?: number;
   fretboardStart?: number;
   fretboardEnd?: number;
   onFretboardStartChange?: (fret: number) => void;
@@ -76,6 +79,9 @@ export function ExerciseCard({
   typedPrefix = null,
   noteInput = 'buttons',
   onNoteInputChange,
+  octaveRequired = false,
+  onOctaveChange,
+  maxLedgerLines = 2,
   fretboardStart = 0,
   fretboardEnd = 5,
   onFretboardStartChange,
@@ -222,18 +228,32 @@ export function ExerciseCard({
         </div>
 
         {question.category === 'note-reading' && onNoteInputChange && (
-          <div className="input-switch" role="group" aria-label="Answer input">
-            {NOTE_INPUTS.map((mode) => (
+          <div className="input-switch-row">
+            <div className="input-switch" role="group" aria-label="Answer input">
+              {NOTE_INPUTS.map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  className={noteInput === mode.id ? 'is-active' : ''}
+                  onClick={() => onNoteInputChange(mode.id)}
+                  aria-pressed={noteInput === mode.id}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+            {noteInput !== 'buttons' && onOctaveChange && (
               <button
-                key={mode.id}
                 type="button"
-                className={noteInput === mode.id ? 'is-active' : ''}
-                onClick={() => onNoteInputChange(mode.id)}
-                aria-pressed={noteInput === mode.id}
+                className={`octave-toggle ${octaveRequired ? 'is-active' : ''}`}
+                onClick={() => onOctaveChange(!octaveRequired)}
+                aria-pressed={octaveRequired}
+                title="Require the answer to match the written note and its octave"
               >
-                {mode.label}
+                <span className="octave-toggle-dot" aria-hidden="true" />
+                Exact octave
               </button>
-            ))}
+            )}
           </div>
         )}
 
@@ -243,6 +263,8 @@ export function ExerciseCard({
             selected={selected}
             status={status}
             onAnswer={onAnswer}
+            octaveRequired={octaveRequired}
+            maxLedgerLines={maxLedgerLines}
           />
         ) : question.category === 'note-reading' && noteInput === 'fretboard' ? (
           <FretboardInput
@@ -250,6 +272,7 @@ export function ExerciseCard({
             selected={selected}
             status={status}
             onAnswer={onAnswer}
+            octaveRequired={octaveRequired}
             fretStart={fretboardStart}
             fretEnd={fretboardEnd}
             onFretStartChange={onFretboardStartChange}
@@ -304,13 +327,29 @@ export function ExerciseCard({
         </div>
         )}
 
-        {question.category === 'note-reading' && (
+        {question.category === 'note-reading' &&
+          !(octaveRequired && noteInput !== 'buttons') && (
+            <p className="keyboard-hint">
+              Type the note name to answer. For accidentals, type the sign first:{' '}
+              <kbd>b</kbd> <kbd>B</kbd> for B♭ and <kbd>#</kbd> or <kbd>s</kbd> <kbd>F</kbd>{' '}
+              for F♯.
+            </p>
+          )}
+
+        {question.category === 'note-reading' && octaveRequired && noteInput === 'piano' && (
           <p className="keyboard-hint">
-            Type the note name to answer. For accidentals, type the sign first:{' '}
-            <kbd>b</kbd> <kbd>B</kbd> for B♭ and <kbd>#</kbd> or <kbd>s</kbd> <kbd>F</kbd> for
-            F♯.
+            Pick the key with the right note and octave. Scroll sideways to reach more keys.
           </p>
         )}
+
+        {question.category === 'note-reading' &&
+          octaveRequired &&
+          noteInput === 'fretboard' && (
+            <p className="keyboard-hint">
+              Guitar music sounds an octave lower than written. Pick a string and fret that
+              sounds the written note an octave lower.
+            </p>
+          )}
 
         {question.category === 'key-signatures' && (
           <p className="keyboard-hint">

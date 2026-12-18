@@ -223,6 +223,8 @@ function loadSettings(): Settings {
         parsed.noteInput === 'piano' || parsed.noteInput === 'fretboard'
           ? parsed.noteInput
           : DEFAULT_SETTINGS.noteInput,
+      noteOctave:
+        typeof parsed.noteOctave === 'boolean' ? parsed.noteOctave : DEFAULT_SETTINGS.noteOctave,
       fretboardStart,
       fretboardEnd,
       autoPlay: typeof parsed.autoPlay === 'boolean' ? parsed.autoPlay : DEFAULT_SETTINGS.autoPlay,
@@ -443,11 +445,18 @@ export default function App() {
     setTypedPrefix(null);
     setSelected(choiceId);
 
-    const correct = choiceId === question.correctId;
+    // Piano and fretboard octave answers use the note display (for example "E4"),
+    // which is not one of the pitch-class choices.
+    const octaveAnswer =
+      question.category === 'note-reading' &&
+      !question.options.some((option) => option.id === choiceId);
+    const correct =
+      choiceId === question.correctId ||
+      (question.category === 'note-reading' && choiceId === question.note.display);
     setLastResult({
       correct,
-      chosen: choiceLabel(question, choiceId),
-      answer: choiceLabel(question, question.correctId),
+      chosen: octaveAnswer ? choiceId : choiceLabel(question, choiceId),
+      answer: octaveAnswer ? question.note.display : choiceLabel(question, question.correctId),
     });
     recordResult(correct, question.correctId);
     setStatus(correct ? 'correct' : 'wrong');
@@ -551,8 +560,17 @@ export default function App() {
 
   function handleNoteInputChange(mode: NoteInputMode) {
     if (mode === settings.noteInput) return;
-    // Switch the input method without replacing the current note.
-    applySettings({ noteInput: mode }, false);
+    // With exact octaves, a new note must fit the chosen piano or fretboard view.
+    const restart =
+      settings.category === 'note-reading' &&
+      settings.noteOctave &&
+      (mode === 'piano' || mode === 'fretboard');
+    applySettings({ noteInput: mode }, restart);
+  }
+
+  function handleNoteOctaveChange(value: boolean) {
+    if (value === settings.noteOctave) return;
+    applySettings({ noteOctave: value });
   }
 
   function handleFretboardStartChange(start: number) {
@@ -561,14 +579,22 @@ export default function App() {
     const span = Math.max(1, settings.fretboardEnd - settings.fretboardStart);
     const nextEnd = Math.min(12, nextStart + span);
     if (nextStart === settings.fretboardStart && nextEnd === settings.fretboardEnd) return;
-    // Change the fretboard view without replacing the current note.
-    applySettings({ fretboardStart: nextStart, fretboardEnd: nextEnd }, false);
+    // With exact octaves, pick a new note that has a spot in the new section.
+    const restart =
+      settings.category === 'note-reading' &&
+      settings.noteInput === 'fretboard' &&
+      settings.noteOctave;
+    applySettings({ fretboardStart: nextStart, fretboardEnd: nextEnd }, restart);
   }
 
   function handleFretboardEndChange(end: number) {
     const nextEnd = Math.max(settings.fretboardStart + 1, Math.min(12, Math.floor(end)));
     if (nextEnd === settings.fretboardEnd) return;
-    applySettings({ fretboardEnd: nextEnd }, false);
+    const restart =
+      settings.category === 'note-reading' &&
+      settings.noteInput === 'fretboard' &&
+      settings.noteOctave;
+    applySettings({ fretboardEnd: nextEnd }, restart);
   }
 
   function handleAutoPlayChange(value: boolean) {
@@ -791,7 +817,11 @@ export default function App() {
         return;
       }
 
-      if (question.category === 'note-reading' && status === 'idle') {
+      const octaveOnly =
+        settings.category === 'note-reading' &&
+        settings.noteOctave &&
+        settings.noteInput !== 'buttons';
+      if (question.category === 'note-reading' && status === 'idle' && !octaveOnly) {
         const lower = event.key.toLowerCase();
         if (event.key === '#' || lower === 's') {
           event.preventDefault();
@@ -979,6 +1009,9 @@ export default function App() {
                 typedPrefix={typedPrefix}
                 noteInput={settings.noteInput}
                 onNoteInputChange={handleNoteInputChange}
+                octaveRequired={settings.noteOctave}
+                onOctaveChange={handleNoteOctaveChange}
+                maxLedgerLines={settings.maxLedgerLines}
                 fretboardStart={settings.fretboardStart}
                 fretboardEnd={settings.fretboardEnd}
                 onFretboardStartChange={handleFretboardStartChange}

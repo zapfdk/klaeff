@@ -851,14 +851,62 @@ kbd {
 
 /* Note reading input switch */
 
+.input-switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
 .input-switch {
   display: inline-flex;
   gap: 3px;
   padding: 3px;
-  margin-bottom: 10px;
   background: var(--paper-2);
   border: 1px solid var(--line);
   border-radius: 10px;
+}
+
+.octave-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.1;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.octave-toggle-dot {
+  width: 8px;
+  height: 8px;
+  background: var(--line-strong);
+  border-radius: 50%;
+  transition: background 0.18s ease;
+}
+
+.octave-toggle:hover {
+  color: var(--ink);
+}
+
+.octave-toggle.is-active {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.octave-toggle.is-active .octave-toggle-dot {
+  background: var(--accent);
 }
 
 .input-switch button {
@@ -895,6 +943,31 @@ kbd {
   height: 150px;
   max-width: 520px;
   margin: 0 auto;
+}
+
+.piano-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+  border-radius: 8px;
+}
+
+.piano.wide {
+  height: 136px;
+  max-width: none;
+  margin: 0;
+}
+
+.piano.wide .piano-key.white {
+  padding-bottom: 6px;
+  font-size: 9px;
+  letter-spacing: -0.02em;
+}
+
+.piano.wide .piano-key.black {
+  padding-bottom: 4px;
+  font-size: 7.5px;
+  letter-spacing: -0.02em;
 }
 
 .piano-key {
@@ -2279,7 +2352,7 @@ kbd {
     font-size: 10.5px;
   }
 
-  .input-switch {
+  .input-switch-row {
     margin-bottom: 8px;
   }
 
@@ -2288,8 +2361,17 @@ kbd {
     font-size: 10.5px;
   }
 
+  .octave-toggle {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+
   .piano {
     height: 112px;
+  }
+
+  .piano.wide {
+    height: 104px;
   }
 
   .piano-key.white {
@@ -2376,6 +2458,10 @@ kbd {
 
   .piano {
     height: 96px;
+  }
+
+  .piano.wide {
+    height: 90px;
   }
 
   .piano-key.white {

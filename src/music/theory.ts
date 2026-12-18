@@ -38,6 +38,8 @@ export interface Settings {
   maxLedgerLines: number;
   noteAccidentals: boolean;
   noteInput: NoteInputMode;
+  // When on, piano and fretboard answers must match the note's octave.
+  noteOctave: boolean;
   // First and last fret shown on the guitar fretboard input.
   fretboardStart: number;
   fretboardEnd: number;
@@ -146,6 +148,29 @@ export const CLEFS: Record<
 export const LEDGER_LINE_OPTIONS = [0, 1, 2, 3, 4, 5];
 export const MAX_LEDGER_LINES = LEDGER_LINE_OPTIONS[LEDGER_LINE_OPTIONS.length - 1];
 
+// Standard guitar tuning with sounding MIDI pitches, high string first.
+export const GUITAR_STRINGS = [
+  { name: 'e', pc: 4, openMidi: 64 },
+  { name: 'B', pc: 11, openMidi: 59 },
+  { name: 'G', pc: 7, openMidi: 55 },
+  { name: 'D', pc: 2, openMidi: 50 },
+  { name: 'A', pc: 9, openMidi: 45 },
+  { name: 'E', pc: 4, openMidi: 40 },
+];
+
+// Sounding pitches that can be played between two frets on a standard guitar.
+export function guitarPlayableMidis(startFret: number, endFret: number): Set<number> {
+  const midis = new Set<number>();
+  const start = Math.max(0, Math.max(0, Math.floor(startFret)));
+  const end = Math.min(24, Math.max(start, Math.floor(endFret)));
+  for (const string of GUITAR_STRINGS) {
+    for (let fret = start; fret <= end; fret += 1) {
+      midis.add(string.openMidi + fret);
+    }
+  }
+  return midis;
+}
+
 const NATURAL_STEP_PC: Record<number, number> = { 0: 0, 2: 1, 4: 2, 5: 3, 7: 4, 9: 5, 11: 6 };
 const NATURAL_PCS = [0, 2, 4, 5, 7, 9, 11];
 
@@ -227,6 +252,7 @@ export const DEFAULT_SETTINGS: Settings = {
   maxLedgerLines: 2,
   noteAccidentals: true,
   noteInput: 'buttons',
+  noteOctave: false,
   fretboardStart: 0,
   fretboardEnd: 5,
   autoPlay: false,
