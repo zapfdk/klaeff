@@ -12,6 +12,7 @@ import {
   PRESETS,
   accidentalSymbol,
   displayKeyName,
+  enharmonicRootName,
   displayKeySignature,
   displayNoteName,
   GERMAN_ROOT_WORDS,
@@ -77,6 +78,8 @@ export interface BaseQuestionData {
   clef: ClefId;
   key: KeyDef;
   correctId: string;
+  // Other answer ids that are also correct, such as an enharmonic chord name.
+  validIds?: string[];
   options: Choice[];
   feedbackText: string;
   metaLine: string;
@@ -571,15 +574,6 @@ export function parseChordInput(
 const ROMAN_NUMERALS = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
 const ROMAN_NUMERALS_MINOR = ['i', 'ii°', 'III', 'iv', 'v', 'VI', 'VII'];
 
-function shuffle<T>(items: T[]): T[] {
-  const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
 function pick<T>(items: T[]): T {
   return items[Math.floor(Math.random() * items.length)];
 }
@@ -633,6 +627,37 @@ function lowerNoteCandidates(
     const upper = transposeByInterval(lower, interval);
     return upper !== null && upper.midi >= range.low && upper.midi <= range.high;
   });
+}
+
+// Other interval names for the same distance. On the fretboard the note
+// spelling is not shown, so these are also valid answers.
+const INTERVAL_ENHARMONIC_ALIASES: Record<IntervalId, { short: string; name: string }[]> = {
+  P1: [{ short: 'd2', name: 'Diminished 2nd' }],
+  m2: [{ short: 'A1', name: 'Augmented unison' }],
+  M2: [{ short: 'd3', name: 'Diminished 3rd' }],
+  m3: [{ short: 'A2', name: 'Augmented 2nd' }],
+  M3: [{ short: 'd4', name: 'Diminished 4th' }],
+  P4: [{ short: 'A3', name: 'Augmented 3rd' }],
+  TT: [
+    { short: 'A4', name: 'Augmented 4th' },
+    { short: 'd5', name: 'Diminished 5th' },
+  ],
+  P5: [{ short: 'd6', name: 'Diminished 6th' }],
+  m6: [{ short: 'A5', name: 'Augmented 5th' }],
+  M6: [{ short: 'd7', name: 'Diminished 7th' }],
+  m7: [{ short: 'A6', name: 'Augmented 6th' }],
+  M7: [{ short: 'd8', name: 'Diminished octave' }],
+  P8: [{ short: 'A7', name: 'Augmented 7th' }],
+};
+
+function intervalEnharmonicOptions(correct: IntervalId): Choice[] {
+  const interval = INTERVALS[correct];
+  return INTERVAL_ENHARMONIC_ALIASES[correct].map((alias) => ({
+    id: `enh:${alias.short}`,
+    label: alias.name,
+    short: alias.short,
+    hint: semitonesLabel(interval.semitones),
+  }));
 }
 
 // Every interval in the selected pool is an answer choice, ordered from
@@ -730,6 +755,8 @@ function generateIntervalQuestion(
           ? 'Ascending'
           : 'Descending';
   const clefName = CLEFS[clef].name.toLowerCase();
+  const enharmonicOptions =
+    settings.questionView === 'fretboard' ? intervalEnharmonicOptions(usableCorrect) : [];
 
   return {
     id,
@@ -742,7 +769,8 @@ function generateIntervalQuestion(
     upper,
     notes,
     correctId: usableCorrect,
-    options: buildIntervalOptions(usableCorrect, usablePool),
+    validIds: [usableCorrect, ...enharmonicOptions.map((option) => option.id)],
+    options: [...buildIntervalOptions(usableCorrect, usablePool), ...enharmonicOptions],
     feedbackText: `${movement} is ${withArticle(interval.name)} (${semitonesLabel(
       interval.semitones,
     )}).`,
@@ -1135,6 +1163,23 @@ function generateChordQuestion(
   const keyLabel = displayKeyName(key.name, german);
   const clefName = CLEFS[clef].name.toLowerCase();
   const kindOptions = CHORD_TYPES.filter((type) => type.kind === kind);
+  // Keep the chord choices in a fixed order so each answer stays in the same place.
+  const options: Choice[] = kindOptions.map((type) => ({
+    id: type.id,
+    label: `${rootDisplay}${formatChordSuffix(type.id, style)}`,
+  }));
+  const validIds: string[] = [quality];
+  // On the fretboard the note spelling is not shown, so an enharmonic root is
+  // also a valid answer. Offer it as one extra choice after the main choices.
+  const altRoot = settings.questionView === 'fretboard' ? enharmonicRootName(root.name) : null;
+  if (altRoot) {
+    const altLabel = `${displayNoteName(altRoot, german)}${formatChordSuffix(quality, style)}`;
+    const altId = `${quality}:enh`;
+    if (altLabel !== `${rootDisplay}${formatChordSuffix(quality, style)}`) {
+      options.push({ id: altId, label: altLabel });
+      validIds.push(altId);
+    }
+  }
 
   return {
     id,
@@ -1146,10 +1191,8 @@ function generateChordQuestion(
     degree,
     nonDiatonic: isNonDiatonic,
     correctId: quality,
-    options: shuffle(kindOptions).map((type) => ({
-      id: type.id,
-      label: `${rootDisplay}${formatChordSuffix(type.id, style)}`,
-    })),
+    validIds,
+    options,
     feedbackText: isNonDiatonic
       ? `${names} make the chord ${chordSymbol}: a non-diatonic chord in ${keyLabel}.`
       : `${names} make the chord ${chordSymbol}: chord ${

@@ -4,6 +4,8 @@ export type ClefSetting = ClefId | 'mixed';
 export type KeyMode = 'fixed' | 'random';
 export type KeyFlavor = 'major' | 'minor' | 'both';
 export type NoteInputMode = 'buttons' | 'piano' | 'fretboard' | 'midi' | 'audio';
+// How interval and chord questions show their notes.
+export type QuestionView = 'staff' | 'fretboard';
 export type ChordSet = 'triads' | 'mixed' | 'sevenths';
 export type ChordPool = 'diatonic' | 'both' | 'non-diatonic';
 export type ChordSymbolStyle = {
@@ -67,6 +69,8 @@ export interface Settings {
   direction: Direction;
   // How many ledger lines are allowed above and below the staff. 0 keeps notes on the staff.
   maxLedgerLines: number;
+  // Show interval and chord questions on the staff or on a guitar fretboard.
+  questionView: QuestionView;
   noteAccidentals: boolean;
   // Which chord kinds the Chords exercise uses: triads, seventh chords, or both.
   chordSet: ChordSet;
@@ -306,6 +310,7 @@ export const DEFAULT_SETTINGS: Settings = {
   intervals: [...PRESETS.common],
   direction: 'mixed',
   maxLedgerLines: 2,
+  questionView: 'staff',
   noteAccidentals: true,
   chordSet: 'mixed',
   chordPool: 'diatonic',
@@ -344,6 +349,36 @@ export function accidentalSymbol(accidental: number): string {
 
 // Show a note name in the chosen naming system. With German names, B natural
 // is H and B♭ is B.
+// The other common spelling of a note name, for example C♯ and D♭.
+// Natural notes return null because their enharmonic spellings are rare.
+const ENHARMONIC_NAMES: Record<string, string> = {
+  'C♯': 'D♭',
+  'D♭': 'C♯',
+  'D♯': 'E♭',
+  'E♭': 'D♯',
+  'F♯': 'G♭',
+  'G♭': 'F♯',
+  'G♯': 'A♭',
+  'A♭': 'G♯',
+  'A♯': 'B♭',
+  'B♭': 'A♯',
+};
+
+export function enharmonicRootName(name: string): string | null {
+  return ENHARMONIC_NAMES[name] ?? null;
+}
+
+// Pitch class of a spelled note name such as C, F♯ or B♭.
+export function pitchClassOfNoteName(name: string): number | null {
+  const match = /^([A-Ga-g])([♯♭#b]?)$/.exec(name.trim());
+  if (!match) return null;
+  const letter = match[1].toUpperCase();
+  if (!(letter in LETTER_INDEX)) return null;
+  const accidental =
+    match[2] === '♯' || match[2] === '#' ? 1 : match[2] === '♭' || match[2] === 'b' ? -1 : 0;
+  return (NATURAL_PC[letter as Letter] + accidental + 12) % 12;
+}
+
 export function displayNoteName(name: string, germanNoteNames: boolean): string {
   if (!germanNoteNames || name.length === 0) return name;
   const letter = name[0].toUpperCase();

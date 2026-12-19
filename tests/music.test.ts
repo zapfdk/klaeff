@@ -14,7 +14,9 @@ import {
   germanNoteRoot,
   getKey,
   guitarPlayableMidis,
+  enharmonicRootName,
   keysForFlavor,
+  pitchClassOfNoteName,
   ledgerRange,
   makeNote,
   notesInKey,
@@ -22,6 +24,7 @@ import {
   type Settings,
 } from '../src/music/theory';
 import { detectPitch, frequencyToMidi } from '../src/music/pitch';
+import { fretboardShapeForNotes } from '../src/music/fretboardDisplay';
 import {
   NOTE_VALUES,
   RHYTHM_GROOVES,
@@ -42,6 +45,7 @@ import {
   type ChordQuality,
   type ChordQuestion,
   type KeySignatureQuestion,
+  type IntervalQuestion,
   type NoteQuestion,
   type Question,
   type RhythmQuestion,
@@ -260,6 +264,89 @@ describe('note reading', () => {
 });
 
 describe('chords', () => {
+  it('keeps chord answer choices in the same order for every question', () => {
+    for (const chordSet of ['triads', 'sevenths'] as const) {
+      let firstOrder: string[] | null = null;
+      for (let i = 0; i < 20; i += 1) {
+        const question = generateQuestion(
+          settings({
+            category: 'chords',
+            keyMode: 'fixed',
+            fixedKey: 'C',
+            keyFlavor: 'major',
+            clef: 'treble',
+            chordSet,
+          }),
+          null,
+        ) as ChordQuestion;
+        const order = question.options.map((option) => option.id);
+        if (firstOrder === null) firstOrder = order;
+        expect(order).toEqual(firstOrder);
+      }
+    }
+  });
+
+  it('offers and accepts enharmonic chord roots in fretboard view', () => {
+    let sawEnharmonic = false;
+    for (let i = 0; i < 120; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'chords',
+          keyMode: 'fixed',
+          fixedKey: 'Db',
+          keyFlavor: 'major',
+          clef: 'treble',
+          chordSet: 'triads',
+          chordPool: 'diatonic',
+          questionView: 'fretboard',
+        }),
+        null,
+      ) as ChordQuestion;
+      const rootName = question.notes[0].name;
+      const alt = enharmonicRootName(rootName);
+      const altOption = question.options.find((option) => option.id.endsWith(':enh'));
+      if (alt) {
+        sawEnharmonic = true;
+        expect(altOption).toBeDefined();
+        expect(altOption?.label).toContain(displayNoteName(alt, false));
+        expect(question.validIds).toContain(altOption?.id);
+        // The main choices keep their fixed order and the enharmonic choice is last.
+        expect(question.options.indexOf(altOption!)).toBe(question.options.length - 1);
+      } else {
+        expect(altOption).toBeUndefined();
+      }
+      expect(question.options.some((option) => option.id === question.correctId)).toBe(true);
+    }
+    expect(sawEnharmonic).toBe(true);
+  });
+
+  it('keeps enharmonic spellings out of staff view chord choices', () => {
+    for (let i = 0; i < 40; i += 1) {
+      const question = generateQuestion(
+        settings({
+          category: 'chords',
+          keyMode: 'fixed',
+          fixedKey: 'Db',
+          keyFlavor: 'major',
+          clef: 'treble',
+          chordSet: 'triads',
+          chordPool: 'diatonic',
+          questionView: 'staff',
+        }),
+        null,
+      ) as ChordQuestion;
+      expect(question.options.some((option) => option.id.endsWith(':enh'))).toBe(false);
+    }
+  });
+
+  it('matches enharmonic note names by pitch class', () => {
+    expect(pitchClassOfNoteName('C♯')).toBe(1);
+    expect(pitchClassOfNoteName('D♭')).toBe(1);
+    expect(pitchClassOfNoteName('B♯')).toBe(0);
+    expect(enharmonicRootName('F♯')).toBe('G♭');
+    expect(enharmonicRootName('E')).toBeNull();
+  });
+
   it('marks the chord quality from the scale degree', () => {
     for (const [fixedKey, flavor, expected] of [
       ['C', 'major', { major: true, minor: true, diminished: true, augmented: false }],
@@ -886,6 +973,35 @@ describe('audio pitch detection', () => {
     expect(frequencyToMidi(440)).toBe(69);
     expect(frequencyToMidi(261.63)).toBe(60);
     expect(frequencyToMidi(452)).toBeNull();
+  });
+});
+
+describe('fretboard question view', () => {
+  it('offers enharmonic interval names as valid fretboard choices', () => {
+    const question = generateQuestion(
+      settings({
+        category: 'intervals',
+        keyMode: 'fixed',
+        fixedKey: 'C',
+        clef: 'treble',
+        intervals: ['m3'],
+        direction: 'up',
+        questionView: 'fretboard',
+      }),
+      null,
+    ) as IntervalQuestion;
+    expect(question.options.some((option) => option.short === 'm3')).toBe(true);
+    const extra = question.options.find((option) => option.id === 'enh:A2');
+    expect(extra?.label).toBe('Augmented 2nd');
+    expect(question.validIds).toContain('enh:A2');
+  });
+
+  it('puts notes on playable fretboard spots and keeps their pitch distances', () => {
+    const shape = fretboardShapeForNotes([60, 67]);
+    expect(shape).toHaveLength(2);
+    expect(new Set(shape.map((dot) => dot.stringIndex)).size).toBe(2);
+    expect(shape[1].midi - shape[0].midi).toBe(7);
+    expect(shape.every((dot) => dot.fret >= 0 && dot.fret <= 12)).toBe(true);
   });
 });
 

@@ -49,6 +49,7 @@ import {
   PRESETS,
   keysForFlavor,
   normalizeIntervals,
+  pitchClassOfNoteName,
   type CategoryId,
   type ChordPool,
   type ChordSet,
@@ -63,6 +64,7 @@ import {
   type KeyFlavor,
   type KeyMode,
   type NoteInputMode,
+  type QuestionView,
   type RhythmLevel,
   type RhythmMeasures,
   type RhythmMeter,
@@ -332,6 +334,8 @@ function loadSettings(): Settings {
         typeof parsed.noteAccidentals === 'boolean'
           ? parsed.noteAccidentals
           : DEFAULT_SETTINGS.noteAccidentals,
+      questionView:
+        parsed.questionView === 'fretboard' ? 'fretboard' : DEFAULT_SETTINGS.questionView,
       noteInput:
         parsed.noteInput === 'piano' ||
         parsed.noteInput === 'fretboard' ||
@@ -762,6 +766,7 @@ export default function App() {
       !question.options.some((option) => option.id === choiceId);
     const correct =
       choiceId === question.correctId ||
+      Boolean(question.validIds?.includes(choiceId)) ||
       (question.category === 'note-reading' && choiceId === question.note.display);
     setLastResult({
       correct,
@@ -1058,7 +1063,10 @@ export default function App() {
     }
 
     const rootName = question.notes[0].name;
-    if (parsed.root && parsed.root !== rootName) {
+    const parsedPc = parsed.root ? pitchClassOfNoteName(parsed.root) : null;
+    const rootPc = pitchClassOfNoteName(rootName);
+    const sameRoot = parsed.root === rootName || (parsedPc !== null && parsedPc === rootPc);
+    if (parsed.root && !sameRoot) {
       if (answerLock.current) return;
       answerLock.current = true;
       clearPrefixTimer();
@@ -1104,6 +1112,11 @@ export default function App() {
       settings.noteOctave &&
       (mode === 'piano' || mode === 'fretboard');
     applySettings({ noteInput: mode }, restart);
+  }
+
+  function handleQuestionViewChange(view: QuestionView) {
+    if (view === settings.questionView) return;
+    applySettings({ questionView: view });
   }
 
   function handleNoteOctaveChange(value: boolean) {
@@ -1926,6 +1939,8 @@ export default function App() {
                 typedPrefix={typedPrefix ?? (germanBuffer || null)}
                 noteInput={settings.noteInput}
                 onNoteInputChange={handleNoteInputChange}
+                questionView={settings.questionView}
+                onQuestionViewChange={handleQuestionViewChange}
                 onChordSubmit={handleChordSymbolSubmit}
                 refocusChordInput={refocusChordInput}
                 onChordInputFocused={() => setRefocusChordInput(false)}

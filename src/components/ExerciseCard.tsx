@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { PlayMode } from '../music/audio';
 import { categoryInfo, hasAudio, type Question } from '../music/exercises';
-import { CLEFS, displayKeyName, type NoteInputMode } from '../music/theory';
+import { CLEFS, displayKeyName, type NoteInputMode, type QuestionView } from '../music/theory';
 import {
   GUITAR_COMPLEXITY_LABELS,
   GUITAR_STYLE_LABELS,
@@ -23,6 +23,7 @@ import {
 import { GuitarVoicingInput } from './GuitarVoicingInput';
 import { AudioInput, MidiInput } from './LiveInputs';
 import { FretboardInput, PianoInput } from './NoteInputs';
+import { QuestionFretboard } from './QuestionFretboard';
 import { RhythmReference } from './RhythmReference';
 import { RhythmTrainer } from './RhythmTrainer';
 import { Staff } from './Staff';
@@ -45,6 +46,8 @@ interface ExerciseCardProps {
   typedPrefix?: string | null;
   noteInput?: NoteInputMode;
   onNoteInputChange?: (mode: NoteInputMode) => void;
+  questionView?: QuestionView;
+  onQuestionViewChange?: (view: QuestionView) => void;
   octaveRequired?: boolean;
   onOctaveChange?: (value: boolean) => void;
   showNoteNames?: boolean;
@@ -103,6 +106,8 @@ export function ExerciseCard({
   typedPrefix = null,
   noteInput = 'buttons',
   onNoteInputChange,
+  questionView = 'staff',
+  onQuestionViewChange,
   octaveRequired = false,
   onOctaveChange,
   showNoteNames = false,
@@ -189,10 +194,15 @@ export function ExerciseCard({
   const audio = hasAudio(question);
   const primaryMode = preferredPlayMode(question);
   const showTogetherButton = question.category === 'intervals' && question.direction !== 'together';
+  const canUseFretboardView =
+    question.category === 'intervals' || question.category === 'chords';
+  const fretboardNotes = canUseFretboardView ? question.notes : null;
+  const showsFretboard = canUseFretboardView && questionView === 'fretboard';
   const showsKeyAndClef =
-    question.category === 'intervals' ||
-    question.category === 'note-reading' ||
-    question.category === 'chords';
+    !showsFretboard &&
+    (question.category === 'intervals' ||
+      question.category === 'note-reading' ||
+      question.category === 'chords');
   const clef = CLEFS[question.clef];
 
   return (
@@ -263,11 +273,18 @@ export function ExerciseCard({
 
       <div className="staff-card">
         <div className="staff-card-top">
-          <span>{question.staffHint}</span>
+          <span>{showsFretboard ? 'Read the notes on the fretboard' : question.staffHint}</span>
           <span className="staff-direction">{question.directionLabel}</span>
         </div>
 
-        <Staff question={question} />
+        {showsFretboard && fretboardNotes ? (
+          <QuestionFretboard
+            notes={fretboardNotes}
+            germanNoteNames={question.germanNoteNames}
+          />
+        ) : (
+          <Staff question={question} />
+        )}
 
         {audio && question.category !== 'rhythm' && (
           <div className="play-row">
@@ -338,6 +355,29 @@ export function ExerciseCard({
                 : `${question.options.length} option${question.options.length === 1 ? '' : 's'}`}
           </span>
         </div>
+
+        {canUseFretboardView && onQuestionViewChange && (
+          <div className="input-switch-row">
+            <div className="input-switch" role="group" aria-label="Show notes on">
+              <button
+                type="button"
+                className={questionView === 'staff' ? 'is-active' : ''}
+                onClick={() => onQuestionViewChange('staff')}
+                aria-pressed={questionView === 'staff'}
+              >
+                Staff
+              </button>
+              <button
+                type="button"
+                className={questionView === 'fretboard' ? 'is-active' : ''}
+                onClick={() => onQuestionViewChange('fretboard')}
+                aria-pressed={questionView === 'fretboard'}
+              >
+                Fretboard
+              </button>
+            </div>
+          </div>
+        )}
 
         {question.category === 'note-reading' && onNoteInputChange && (
           <div className="input-switch-row">
@@ -431,7 +471,9 @@ export function ExerciseCard({
           aria-label="Answer options"
         >
           {question.options.map((choice, index) => {
-            const isCorrectOption = choice.id === question.correctId;
+            const isCorrectOption =
+              choice.id === question.correctId ||
+              Boolean(question.validIds?.includes(choice.id));
             const isSelected = choice.id === selected;
             const stateClass = answered
               ? isCorrectOption
