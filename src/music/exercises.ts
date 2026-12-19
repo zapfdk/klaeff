@@ -618,6 +618,23 @@ function pickClef(settings: Settings, previous: Question | null): ClefId {
   return clef;
 }
 
+function keyPitchClasses(key: KeyDef): Set<number> {
+  return new Set(
+    key.degrees.map(
+      (degree) =>
+        (makeNote(LETTER_INDEX[degree.letter], degree.accidental, 4).midi % 12 + 12) % 12,
+    ),
+  );
+}
+
+function fitsFretboardKey(settings: Settings): boolean {
+  return settings.questionView === 'fretboard' && settings.fretboardKeyOnly;
+}
+
+function inKeyPitchClasses(key: KeyDef, note: Note): boolean {
+  return keyPitchClasses(key).has(((note.midi % 12) + 12) % 12);
+}
+
 function lowerNoteCandidates(
   key: KeyDef,
   interval: IntervalDef,
@@ -679,7 +696,8 @@ function generateIntervalQuestion(
 ): IntervalQuestion {
   const pool =
     settings.intervals.length > 0 ? normalizeIntervals(settings.intervals) : [...PRESETS.common];
-  const key = pickKey(settings, previous);
+  const fitToKey = fitsFretboardKey(settings);
+  const key = pickKey(fitToKey ? { ...settings, keyMode: 'fixed' } : settings, previous);
   const clef = pickClef(settings, previous);
   const german = settings.germanNoteNames;
 
@@ -690,7 +708,20 @@ function generateIntervalQuestion(
       lowerNoteCandidates(key, INTERVALS[item], rangeFor(clef, settings.maxLedgerLines)).length >
       0,
   );
-  const usablePool = safePool.length > 0 ? safePool : pool;
+  let usablePool = safePool.length > 0 ? safePool : pool;
+  // With fixed key mode in fretboard view, the interval must be made of notes
+  // from the key. Drop intervals that have no such place in the current range.
+  if (fitToKey) {
+    const keyPool = usablePool.filter((item) =>
+      lowerNoteCandidates(key, INTERVALS[item], rangeFor(clef, settings.maxLedgerLines)).some(
+        (lower) => {
+          const upper = transposeByInterval(lower, INTERVALS[item]);
+          return upper !== null && inKeyPitchClasses(key, upper);
+        },
+      ),
+    );
+    if (keyPool.length > 0) usablePool = keyPool;
+  }
 
   let intervalId = pick(usablePool);
   if (usablePool.length > 1 && previous) {
@@ -709,6 +740,13 @@ function generateIntervalQuestion(
     INTERVALS[intervalId],
     rangeFor(clef, settings.maxLedgerLines),
   );
+  if (fitToKey) {
+    const keyCandidates = candidates.filter((lower) => {
+      const upper = transposeByInterval(lower, INTERVALS[intervalId]);
+      return upper !== null && inKeyPitchClasses(key, upper);
+    });
+    if (keyCandidates.length > 0) candidates = keyCandidates;
+  }
   if (candidates.length === 0) {
     candidates = lowerNoteCandidates(key, INTERVALS[intervalId], rangeFor(clef, MAX_LEDGER_LINES));
   }
@@ -756,7 +794,9 @@ function generateIntervalQuestion(
           : 'Descending';
   const clefName = CLEFS[clef].name.toLowerCase();
   const enharmonicOptions =
-    settings.questionView === 'fretboard' ? intervalEnharmonicOptions(usableCorrect) : [];
+    settings.questionView === 'fretboard' && !settings.fretboardKeyOnly
+      ? intervalEnharmonicOptions(usableCorrect)
+      : [];
 
   return {
     id,
@@ -1104,7 +1144,12 @@ function generateChordQuestion(
   previous: ChordQuestion | null,
   id: number,
 ): ChordQuestion {
-  const key = pickKey(settings, previous, settings.keyFlavor);
+  const fitToKey = fitsFretboardKey(settings);
+  const key = pickKey(
+    fitToKey ? { ...settings, keyMode: 'fixed' } : settings,
+    previous,
+    settings.keyFlavor,
+  );
   const clef = pickClef(settings, previous);
   const kind: ChordKind =
     settings.chordSet === 'triads'
@@ -1116,9 +1161,10 @@ function generateChordQuestion(
   const narrowRange = rangeFor(clef, settings.maxLedgerLines);
   const wideRange = rangeFor(clef, MAX_LEDGER_LINES);
   let useNonDiatonic =
-    settings.chordPool === 'non-diatonic' ||
-    (settings.chordPool === 'both' &&
-      pick(['diatonic', 'non-diatonic'] as const) === 'non-diatonic');
+    !fitToKey &&
+    (settings.chordPool === 'non-diatonic' ||
+      (settings.chordPool === 'both' &&
+        pick(['diatonic', 'non-diatonic'] as const) === 'non-diatonic'));
   const collect = (range: { low: number; high: number }) =>
     useNonDiatonic
       ? collectNonDiatonicChords(key, kind, range)
@@ -1162,7 +1208,13 @@ function generateChordQuestion(
   const names = notes.map((note) => displayNoteName(note.name, german)).join('–');
   const keyLabel = displayKeyName(key.name, german);
   const clefName = CLEFS[clef].name.toLowerCase();
-  const kindOptions = CHORD_TYPES.filter((type) => type.kind === kind);
+  let kindOptions = CHORD_TYPES.filter((type) => type.kind === kind);
+  // In fixed key mode, only offer chord types that occur in the key.
+  if (fitToKey) {
+    const allowed = new Set(degreeQualities);
+    const keyOptions = kindOptions.filter((type) => allowed.has(type.id));
+    if (keyOptions.length > 0) kindOptions = keyOptions;
+  }
   // Keep the chord choices in a fixed order so each answer stays in the same place.
   const options: Choice[] = kindOptions.map((type) => ({
     id: type.id,
@@ -1171,7 +1223,11 @@ function generateChordQuestion(
   const validIds: string[] = [quality];
   // On the fretboard the note spelling is not shown, so an enharmonic root is
   // also a valid answer. Offer it as one extra choice after the main choices.
-  const altRoot = settings.questionView === 'fretboard' ? enharmonicRootName(root.name) : null;
+  // With fixed key mode, only the spelling that fits the key is valid.
+  const altRoot =
+    settings.questionView === 'fretboard' && !settings.fretboardKeyOnly
+      ? enharmonicRootName(root.name)
+      : null;
   if (altRoot) {
     const altLabel = `${displayNoteName(altRoot, german)}${formatChordSuffix(quality, style)}`;
     const altId = `${quality}:enh`;

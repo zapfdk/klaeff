@@ -1005,6 +1005,86 @@ describe('fretboard question view', () => {
   });
 });
 
+describe('fretboard fixed key mode', () => {
+  it('only builds interval answers from notes in the fixed key', () => {
+    const keyPcs = new Set([0, 2, 4, 5, 7, 9, 11]);
+    const question = generateQuestion(
+      settings({
+        category: 'intervals',
+        keyMode: 'random',
+        fixedKey: 'C',
+        clef: 'treble',
+        intervals: ['P1', 'm2', 'M2', 'm3', 'M3', 'P4', 'TT', 'P5', 'm6', 'M6', 'm7', 'M7', 'P8'],
+        direction: 'up',
+        questionView: 'fretboard',
+        fretboardKeyOnly: true,
+      }),
+      null,
+    ) as IntervalQuestion;
+    for (let i = 0; i < 80; i += 1) {
+      const next = generateQuestion(
+        settings({
+          category: 'intervals',
+          keyMode: 'random',
+          fixedKey: 'C',
+          clef: 'treble',
+          intervals: ['P1', 'm2', 'M2', 'm3', 'M3', 'P4', 'TT', 'P5', 'm6', 'M6', 'm7', 'M7', 'P8'],
+          direction: 'up',
+          questionView: 'fretboard',
+          fretboardKeyOnly: true,
+        }),
+        null,
+      ) as IntervalQuestion;
+      expect(next.key.id).toBe('C');
+      expect(keyPcs.has(((next.lower.midi % 12) + 12) % 12)).toBe(true);
+      expect(keyPcs.has(((next.upper.midi % 12) + 12) % 12)).toBe(true);
+      expect(next.validIds).toEqual([next.correctId]);
+      expect(next.options.some((option) => option.id.startsWith('enh:'))).toBe(false);
+    }
+    expect(question.key.id).toBe('C');
+  });
+
+  it('only uses diatonic chord answers and chord types that fit the key', () => {
+    const cMajor = new Set([0, 2, 4, 5, 7, 9, 11]);
+    for (const chordSet of ['triads', 'sevenths'] as const) {
+      for (let i = 0; i < 80; i += 1) {
+        const question = generateQuestion(
+          settings({
+            category: 'chords',
+            keyMode: 'random',
+            fixedKey: 'C',
+            keyFlavor: 'major',
+            clef: 'treble',
+            chordSet,
+            chordPool: 'non-diatonic',
+            questionView: 'fretboard',
+            fretboardKeyOnly: true,
+          }),
+          null,
+        ) as ChordQuestion;
+        expect(question.key.id).toBe('C');
+        expect(question.nonDiatonic).toBe(false);
+        expect(
+          question.notes.every((note) => cMajor.has(((note.midi % 12) + 12) % 12)),
+        ).toBe(true);
+        expect(question.options.some((option) => option.id.endsWith(':enh'))).toBe(false);
+        expect(question.validIds).toEqual([question.correctId]);
+        const qualities = question.options.map((option) => option.id);
+        if (chordSet === 'triads') {
+          expect(qualities).not.toContain('augmented');
+          expect(qualities).toContain('major');
+          expect(qualities).toContain('minor');
+          expect(qualities).toContain('diminished');
+        } else {
+          expect(qualities).not.toContain('dim7');
+          expect(qualities).toContain('maj7');
+          expect(qualities).toContain('min7');
+        }
+      }
+    }
+  });
+});
+
 describe('fretboard exact octave', () => {
   it('uses guitar 8vb and picks notes with a visible spot in the fret section', () => {
     const sections: [number, number][] = [

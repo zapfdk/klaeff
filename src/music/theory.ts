@@ -71,6 +71,8 @@ export interface Settings {
   maxLedgerLines: number;
   // Show interval and chord questions on the staff or on a guitar fretboard.
   questionView: QuestionView;
+  // In fretboard view, keep the key fixed and only use answers that fit the key.
+  fretboardKeyOnly: boolean;
   noteAccidentals: boolean;
   // Which chord kinds the Chords exercise uses: triads, seventh chords, or both.
   chordSet: ChordSet;
@@ -311,6 +313,7 @@ export const DEFAULT_SETTINGS: Settings = {
   direction: 'mixed',
   maxLedgerLines: 2,
   questionView: 'staff',
+  fretboardKeyOnly: false,
   noteAccidentals: true,
   chordSet: 'mixed',
   chordPool: 'diatonic',

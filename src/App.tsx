@@ -336,6 +336,10 @@ function loadSettings(): Settings {
           : DEFAULT_SETTINGS.noteAccidentals,
       questionView:
         parsed.questionView === 'fretboard' ? 'fretboard' : DEFAULT_SETTINGS.questionView,
+      fretboardKeyOnly:
+        typeof parsed.fretboardKeyOnly === 'boolean'
+          ? parsed.fretboardKeyOnly
+          : DEFAULT_SETTINGS.fretboardKeyOnly,
       noteInput:
         parsed.noteInput === 'piano' ||
         parsed.noteInput === 'fretboard' ||
@@ -1117,6 +1121,11 @@ export default function App() {
   function handleQuestionViewChange(view: QuestionView) {
     if (view === settings.questionView) return;
     applySettings({ questionView: view });
+  }
+
+  function handleFretboardKeyOnlyChange(value: boolean) {
+    if (value === settings.fretboardKeyOnly) return;
+    applySettings({ fretboardKeyOnly: value });
   }
 
   function handleNoteOctaveChange(value: boolean) {
@@ -1941,6 +1950,8 @@ export default function App() {
                 onNoteInputChange={handleNoteInputChange}
                 questionView={settings.questionView}
                 onQuestionViewChange={handleQuestionViewChange}
+                fretboardKeyOnly={settings.fretboardKeyOnly}
+                onFretboardKeyOnlyChange={handleFretboardKeyOnlyChange}
                 onChordSubmit={handleChordSymbolSubmit}
                 refocusChordInput={refocusChordInput}
                 onChordInputFocused={() => setRefocusChordInput(false)}

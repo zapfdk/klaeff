@@ -48,6 +48,8 @@ interface ExerciseCardProps {
   onNoteInputChange?: (mode: NoteInputMode) => void;
   questionView?: QuestionView;
   onQuestionViewChange?: (view: QuestionView) => void;
+  fretboardKeyOnly?: boolean;
+  onFretboardKeyOnlyChange?: (value: boolean) => void;
   octaveRequired?: boolean;
   onOctaveChange?: (value: boolean) => void;
   showNoteNames?: boolean;
@@ -108,6 +110,8 @@ export function ExerciseCard({
   onNoteInputChange,
   questionView = 'staff',
   onQuestionViewChange,
+  fretboardKeyOnly = false,
+  onFretboardKeyOnlyChange,
   octaveRequired = false,
   onOctaveChange,
   showNoteNames = false,
@@ -227,6 +231,12 @@ export function ExerciseCard({
                 {clef.name} clef
               </span>
             </>
+          )}
+          {showsFretboard && fretboardKeyOnly && (
+            <span className="meta-chip">
+              <KeyRound size={14} aria-hidden="true" />
+              {displayKeyName(question.key.name, question.germanNoteNames ?? false)}
+            </span>
           )}
           {question.category === 'rhythm' && (
             <>
@@ -376,6 +386,18 @@ export function ExerciseCard({
                 Fretboard
               </button>
             </div>
+            {questionView === 'fretboard' && onFretboardKeyOnlyChange && (
+              <button
+                type="button"
+                className={`octave-toggle ${fretboardKeyOnly ? 'is-active' : ''}`}
+                onClick={() => onFretboardKeyOnlyChange(!fretboardKeyOnly)}
+                aria-pressed={fretboardKeyOnly}
+                title="Use the fixed key and only answers that fit it"
+              >
+                <span className="octave-toggle-dot" aria-hidden="true" />
+                Fixed key
+              </button>
+            )}
           </div>
         )}
 
